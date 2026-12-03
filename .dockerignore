@@ -1,0 +1,9 @@
+.git
+.env
+docs
+progress
+frontend/node_modules
+frontend/dist-portal
+frontend/dist-dashboard
+**/__pycache__
+*.pyc

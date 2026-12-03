@@ -1,0 +1,245 @@
+name: beartrap
+
+# Networks
+#   edge        : Nginx <-> backend, has outbound internet (backend needs it for the Gemini API)
+#   backend_net : backend <-> postgres, INTERNAL (no internet)
+# The decoy container ("the fake room") is on NO network (network_mode: none). It exchanges data with the
+# engine only through the read-only ghost_data volume, so a compromised decoy cannot reach the engine,
+# the database or the internet.
+networks:
+  edge: {}
+  backend_net:
+    internal: true
+
+volumes:
+  ollama_models:   # llama3.2:3b weights (pulled once by ollama-init)
+  pgdata:
+  ghost_data:      # decoy writes (rw), backend reads (ro)
+  vaccine_live:    # live auto_vaccine.conf: reloader writes (rw), nginx reads (ro)
+  vaccine_exchange: # candidate rule + result.json: backend and reloader
+
+services:
+  # One-shot: fixes ownership/modes on the shared named volumes, then exits.
+  init-perms:
+    image: alpine:3.20
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /live /exchange /ghost
+        [ -f /live/auto_vaccine.conf ] || printf '# managed by the BearTrap vaccinator\n' > /live/auto_vaccine.conf
+        chown -R 101:101 /live
+        chmod 0755 /live
+        chmod 0644 /live/auto_vaccine.conf
+        chmod 0777 /exchange
+        chown 10002:10002 /ghost
+        chmod 0755 /ghost
+    volumes:
+      - vaccine_live:/live
+      - vaccine_exchange:/exchange
+      - ghost_data:/ghost
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  # Local LLM (primary "AI Dungeon Master" backend). CPU inference; no ports are published, only the engine talks to it.
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h        # keep the model in RAM between attacker commands
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+    networks: [edge]               # needs internet once, to pull the model
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 4g
+    cpus: 8
+    pids_limit: 512
+    restart: unless-stopped
+
+  # One-shot: downloads the model on first run (a no-op afterwards). The engine does not wait for it:
+  # until the model exists, the engine answers through the Gemini fallback.
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${OLLAMA_MODEL:-llama3.2:3b}"]
+    networks: [edge]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks: [backend_net]
+    healthcheck:
+      # -h 127.0.0.1 (TCP): during first-time init Postgres only listens on the unix socket,
+      # so a socket check would report "ready" too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 200
+    restart: unless-stopped
+
+  decoy:
+    build: ./decoy-container
+    image: beartrap-decoy:local
+    depends_on:
+      init-perms:
+        condition: service_completed_successfully
+    environment:
+      GHOST_DIR: /ghost
+    volumes:
+      - ghost_data:/ghost
+    network_mode: none               # sealed: no network interface except loopback
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    # Containment hardening (FINAL_PLAN.md section 5)
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    image: beartrap-backend:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      decoy:
+        condition: service_healthy
+      init-perms:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://beartrap_app:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      GHOST_DIR: /ghost
+      EXCHANGE_DIR: /exchange
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_FALLBACK: ${LLM_FALLBACK:-gemini}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
+      OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-6}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-7}
+      LLM_CALLS_PER_SESSION: ${LLM_CALLS_PER_SESSION:-40}
+      DASH_TOKEN: ${DASH_TOKEN:-}
+      COOKIE_SECRET: ${COOKIE_SECRET:-}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DASH_ALLOWED_HOSTS: ${DASH_ALLOWED_HOSTS:-}
+    volumes:
+      - ghost_data:/ghost:ro
+      - vaccine_exchange:/exchange
+    networks: [edge, backend_net]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach a host-side Ollama
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 200
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    image: beartrap-nginx:local
+    depends_on:
+      init-perms:
+        condition: service_completed_successfully
+    ports:
+      - "${PUBLIC_PORT:-8080}:8080"                      # attacker-facing
+      - "127.0.0.1:${DASHBOARD_PORT:-8081}:8081"         # defender-facing, localhost only
+    volumes:
+      - vaccine_live:/etc/nginx/vaccine:ro
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/nginx-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 100
+    restart: unless-stopped
+
+  # Validates and applies vaccination rules. Shares nginx's PID namespace to signal a reload,
+  # has no network and no capabilities, and the engine never sees the Docker socket.
+  nginx-reloader:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    image: beartrap-nginx:local
+    entrypoint: ["/bin/sh", "/usr/local/bin/reload_watcher.sh"]
+    depends_on:
+      nginx:
+        condition: service_healthy
+    pid: "service:nginx"
+    network_mode: none
+    volumes:
+      - vaccine_live:/etc/nginx/vaccine
+      - vaccine_exchange:/exchange
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/watcher.alive -mmin -1 2>/dev/null)\""]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    read_only: true
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    restart: unless-stopped

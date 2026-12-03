@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "source": "DESIGN.md",
+  "worlds": {
+    "portal": {
+      "font": "Public Sans Variable + JetBrains Mono",
+      "primary": "#0e4d3f",
+      "highlight": "#c8e86b",
+      "ground": "#f4f5f2"
+    },
+    "board": {
+      "font": "Barlow + Barlow Semi Condensed + JetBrains Mono",
+      "ground": "#111925",
+      "strip": "#e8edf3",
+      "signal": "#ffb938"
+    }
+  },
+  "signatureMove": "Flight-strip rack: a strip is cocked (shifted, amber ring) until its new activity is acknowledged."
+}

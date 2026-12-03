@@ -1,0 +1,61 @@
+@import '@fontsource-variable/public-sans/index.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: #f4f5f2;
+  color: #17231f;
+  font-family: 'Public Sans Variable', system-ui, 'Segoe UI', sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  caret-color: #0e4d3f;
+}
+
+::selection {
+  background: #c8e86b;
+  color: #072e25;
+}
+
+/* One focus treatment: a pine ring on light surfaces, a lime ring on pine. */
+:focus-visible {
+  outline: 2px solid #0e4d3f;
+  outline-offset: 2px;
+}
+.on-pine :focus-visible {
+  outline-color: #c8e86b;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #b9c4bd transparent;
+}
+
+/* Table numerals line up */
+table,
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.xterm {
+  height: 100%;
+}
+.xterm-viewport {
+  overflow-y: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

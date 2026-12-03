@@ -1,0 +1,655 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, LogOut, RefreshCw } from 'lucide-react';
+import LiveFeed from '@/components/LiveFeed.jsx';
+import SessionStrip from '@/components/SessionStrip.jsx';
+import DescentTrack from '@/components/DescentTrack.jsx';
+import { TrapMark } from '@/components/TrapMark.jsx';
+
+const MAX_EVENTS = 400;
+const MAX_SEEN_IDS = 5000;
+const MAX_SESSIONS = 500;
+const FETCH_OPTS = { credentials: 'same-origin' };
+
+function formatRelativeTime(iso) {
+  if (!iso) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (Number.isNaN(diffSec)) return '—';
+  if (diffSec < 5) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function normalizeSessionsPayload(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.sessions)) return data.sessions;
+  return [];
+}
+
+function normalizeEventsPayload(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.events)) return data.events;
+  return [];
+}
+
+function sortSessionsDesc(list) {
+  const sorted = [...list].sort((a, b) => {
+    const ta = new Date(a.last_active_at || a.started_at || 0).getTime();
+    const tb = new Date(b.last_active_at || b.started_at || 0).getTime();
+    return tb - ta;
+  });
+  return sorted.slice(0, MAX_SESSIONS);
+}
+
+export default function Dashboard({ onUnauthorized, onSignOut }) {
+  const [health, setHealth] = useState(null);
+  const [healthError, setHealthError] = useState(false);
+  const [sessions, setSessions] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [wsState, setWsState] = useState('RECONNECTING'); // LIVE | RECONNECTING
+  const [highlightedIds, setHighlightedIds] = useState(() => new Set());
+  const [, setClockTick] = useState(0);
+  const [milestones, setMilestones] = useState({}); // session id -> [{kind, detail, points}]
+  const [acked, setAcked] = useState({}); // session id -> event count already acknowledged
+  const [loaded, setLoaded] = useState(false);
+  const ackInitRef = useRef(false);
+
+  const highlightTimersRef = useRef(new Map());
+  const seenEventIdsRef = useRef(new Set());
+  const eventsRef = useRef([]);
+  const unauthorizedRef = useRef(false);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
+
+  useEffect(() => {
+    eventsRef.current = events;
+  }, [events]);
+
+  const handleUnauthorized = useCallback(() => {
+    if (unauthorizedRef.current) return;
+    unauthorizedRef.current = true;
+    if (onUnauthorizedRef.current) onUnauthorizedRef.current();
+  }, []);
+
+  const trackSeenId = useCallback((id) => {
+    const seen = seenEventIdsRef.current;
+    seen.add(id);
+    if (seen.size > MAX_SEEN_IDS) {
+      const rebuilt = new Set();
+      for (const e of eventsRef.current) {
+        if (e.id != null) rebuilt.add(e.id);
+      }
+      rebuilt.add(id);
+      seenEventIdsRef.current = rebuilt;
+    }
+  }, []);
+
+  const markHighlighted = useCallback((eventId) => {
+    setHighlightedIds((prev) => {
+      const next = new Set(prev);
+      next.add(eventId);
+      return next;
+    });
+    const existing = highlightTimersRef.current.get(eventId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      setHighlightedIds((prev) => {
+        if (!prev.has(eventId)) return prev;
+        const next = new Set(prev);
+        next.delete(eventId);
+        return next;
+      });
+      highlightTimersRef.current.delete(eventId);
+    }, 2400);
+    highlightTimersRef.current.set(eventId, timer);
+  }, []);
+
+  const fetchHealth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/health', FETCH_OPTS);
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (data && typeof data === 'object') {
+        setHealth(data);
+        setHealthError(false);
+      } else {
+        setHealthError(true);
+      }
+    } catch {
+      setHealthError(true);
+    }
+  }, [handleUnauthorized]);
+
+  const fetchInitialState = useCallback(async () => {
+    const [sessionsRes, eventsRes] = await Promise.allSettled([
+      fetch('/api/sessions', FETCH_OPTS),
+      fetch('/api/events', FETCH_OPTS),
+    ]);
+
+    if (
+      (sessionsRes.status === 'fulfilled' && sessionsRes.value.status === 401) ||
+      (eventsRes.status === 'fulfilled' && eventsRes.value.status === 401)
+    ) {
+      handleUnauthorized();
+      return;
+    }
+
+    if (sessionsRes.status === 'fulfilled' && sessionsRes.value.ok) {
+      const sData = await sessionsRes.value.json().catch(() => []);
+      const incoming = normalizeSessionsPayload(sData);
+      setSessions((prev) => {
+        const byId = new Map(prev.map((s) => [s.id, s]));
+        for (const s of incoming) {
+          const cur = byId.get(s.id);
+          if (!cur) {
+            byId.set(s.id, s);
+          } else {
+            const curTs = new Date(cur.last_active_at || cur.started_at || 0).getTime();
+            const incTs = new Date(s.last_active_at || s.started_at || 0).getTime();
+            byId.set(s.id, {
+              ...(incTs >= curTs ? cur : s),
+              ...(incTs >= curTs ? s : cur),
+              event_count: Math.max(cur.event_count ?? 0, s.event_count ?? 0),
+            });
+          }
+        }
+        return sortSessionsDesc(Array.from(byId.values()));
+      });
+    }
+
+    if (eventsRes.status === 'fulfilled' && eventsRes.value.ok) {
+      const eData = await eventsRes.value.json().catch(() => []);
+      const incoming = normalizeEventsPayload(eData);
+      setEvents((prev) => {
+        const byId = new Map(prev.map((e) => [e.id, e]));
+        for (const ev of incoming) {
+          if (ev.id != null) {
+            trackSeenId(ev.id);
+            if (!byId.has(ev.id)) {
+              byId.set(ev.id, ev);
+            }
+          }
+        }
+        return Array.from(byId.values())
+          .sort((a, b) => {
+            if (typeof a.id === 'number' && typeof b.id === 'number') return b.id - a.id;
+            return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+          })
+          .slice(0, MAX_EVENTS);
+      });
+    }
+
+    try {
+      const mRes = await fetch('/api/milestones', FETCH_OPTS);
+      if (mRes.ok) {
+        const mData = await mRes.json().catch(() => null);
+        const list = Array.isArray(mData?.milestones) ? mData.milestones : [];
+        setMilestones((prev) => {
+          const next = { ...prev };
+          for (const m of list) {
+            const arr = next[m.session_id] ? [...next[m.session_id]] : [];
+            if (!arr.some((x) => x.kind === m.kind && x.detail === m.detail)) arr.push(m);
+            next[m.session_id] = arr;
+          }
+          return next;
+        });
+      }
+    } catch {
+      // the track simply stays empty until the next refresh
+    }
+    setLoaded(true);
+  }, [handleUnauthorized, trackSeenId]);
+
+  useEffect(() => {
+    fetchHealth();
+    fetchInitialState();
+
+    const healthInterval = setInterval(fetchHealth, 15000);
+    const clockInterval = setInterval(() => setClockTick((t) => t + 1), 10000);
+
+    return () => {
+      clearInterval(healthInterval);
+      clearInterval(clockInterval);
+      highlightTimersRef.current.forEach((timer) => clearTimeout(timer));
+      highlightTimersRef.current.clear();
+    };
+  }, [fetchHealth, fetchInitialState]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let ws = null;
+    let retryTimer = null;
+    let attempt = 0;
+    let everOpened = false;
+
+    const connect = () => {
+      if (cancelled) return;
+      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProto}//${window.location.host}/ws/dashboard`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        if (cancelled) {
+          ws.close();
+          return;
+        }
+        attempt = 0;
+        everOpened = true;
+        setWsState('LIVE');
+        fetchInitialState();
+      };
+
+      ws.onmessage = (msgEvent) => {
+        if (cancelled) return;
+        let msg;
+        try {
+          msg = JSON.parse(msgEvent.data);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'session_created') {
+          const payload = msg.payload || {};
+          const sid = payload.id || msg.session_id;
+          if (!sid) return;
+          setSessions((prev) => {
+            const idx = prev.findIndex((s) => s.id === sid);
+            const nextSession = {
+              id: sid,
+              ip: payload.ip || '—',
+              user_agent: payload.user_agent || '',
+              surface: payload.surface || 'ADMIN_PORTAL',
+              actor: payload.actor || 'UNKNOWN',
+              depth: payload.depth ?? 0,
+              blocked: Boolean(payload.blocked),
+              started_at: payload.started_at || msg.ts,
+              last_active_at: payload.last_active_at || msg.ts,
+              event_count: payload.event_count ?? 0,
+              ...payload,
+            };
+            if (idx === -1) {
+              return sortSessionsDesc([nextSession, ...prev]);
+            }
+            const copy = [...prev];
+            copy[idx] = { ...copy[idx], ...nextSession };
+            return sortSessionsDesc(copy);
+          });
+          return;
+        }
+
+        if (msg.type === 'milestone') {
+          const m = msg.payload || {};
+          const sid = msg.session_id || m.session_id;
+          if (!sid) return;
+          const ts = msg.ts || new Date().toISOString();
+          const evId = `ms-${sid}-${m.kind}`;
+          setEvents((prev) =>
+            prev.some((e) => e.id === evId)
+              ? prev
+              : [
+                  {
+                    id: evId,
+                    session_id: sid,
+                    type: 'MILESTONE',
+                    input: m.kind || '',
+                    response: m.detail || '',
+                    points: m.points ?? 0,
+                    depth: m.depth,
+                    source: 'STATIC',
+                    created_at: ts,
+                    ip: m.ip,
+                  },
+                  ...prev,
+                ].slice(0, MAX_EVENTS),
+          );
+          markHighlighted(evId);
+          setMilestones((prev) => {
+            const arr = prev[sid] || [];
+            if (arr.some((x) => x.kind === m.kind && x.detail === m.detail)) return prev;
+            return { ...prev, [sid]: [...arr, { kind: m.kind, detail: m.detail, points: m.points }] };
+          });
+          setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, depth: m.depth ?? s.depth } : s)));
+          return;
+        }
+
+        if (msg.type === 'returning_visitor') {
+          const v = msg.payload || {};
+          const sid = msg.session_id;
+          if (!sid) return;
+          setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, visits: v.visits } : s)));
+          return;
+        }
+
+        if (msg.type === 'event') {
+          const payload = msg.payload || {};
+          const sid = payload.session_id || msg.session_id;
+          const evId =
+            payload.id ?? `${sid || 'unknown'}-${msg.ts || Date.now()}-${Math.random()}`;
+          const evCreatedAt = payload.created_at || msg.ts || new Date().toISOString();
+
+          const normalized = {
+            id: evId,
+            session_id: sid,
+            type: payload.type || 'EVENT',
+            input: payload.input ?? '',
+            response: payload.response ?? '',
+            source: payload.source || 'STATIC',
+            latency_ms: payload.latency_ms ?? null,
+            command_class: payload.command_class ?? null,
+            delay_ms: payload.delay_ms ?? null,
+            mitre_id: payload.mitre_id ?? null,
+            mitre_name: payload.mitre_name ?? null,
+            gap_ms: payload.gap_ms ?? null,
+            created_at: evCreatedAt,
+            ip: payload.ip,
+            surface: payload.surface,
+            actor: payload.actor,
+          };
+
+          const isDuplicate = payload.id != null && seenEventIdsRef.current.has(payload.id);
+          if (payload.id != null) {
+            trackSeenId(payload.id);
+          }
+
+          if (!isDuplicate) {
+            setEvents((prev) => [normalized, ...prev].slice(0, MAX_EVENTS));
+            markHighlighted(evId);
+
+            if (sid) {
+              setSessions((prev) => {
+                const idx = prev.findIndex((s) => s.id === sid);
+                if (idx === -1) {
+                  const synthetic = {
+                    id: sid,
+                    ip: payload.ip || '—',
+                    surface: payload.surface || 'ADMIN_PORTAL',
+                    actor: payload.actor || 'UNKNOWN',
+                    depth: payload.depth ?? 0,
+                    blocked: Boolean(payload.blocked),
+                    started_at: evCreatedAt,
+                    last_active_at: evCreatedAt,
+                    event_count: 1,
+                  };
+                  return sortSessionsDesc([synthetic, ...prev]);
+                }
+                const copy = [...prev];
+                const existing = copy[idx];
+                copy[idx] = {
+                  ...existing,
+                  ip: payload.ip || existing.ip,
+                  surface: payload.surface || existing.surface,
+                  actor: payload.actor || existing.actor,
+                  depth: payload.depth ?? existing.depth,
+                  blocked: payload.blocked ?? existing.blocked,
+                  last_active_at: evCreatedAt,
+                  event_count: (existing.event_count ?? 0) + 1,
+                };
+                return sortSessionsDesc(copy);
+              });
+            }
+          }
+        }
+      };
+
+      ws.onclose = async () => {
+        if (cancelled) return;
+        setWsState('RECONNECTING');
+        if (!everOpened) {
+          try {
+            const me = await fetch('/api/auth/me', FETCH_OPTS);
+            if (cancelled) return;
+            if (me.status === 401) {
+              handleUnauthorized();
+              return;
+            }
+          } catch {
+            if (cancelled) return;
+          }
+        }
+        const delay = Math.min(1000 * 2 ** attempt, 15000);
+        attempt += 1;
+        retryTimer = setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        // Closed event triggers reconnect
+      };
+    };
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (ws) ws.close();
+    };
+  }, [fetchInitialState, markHighlighted, handleUnauthorized, trackSeenId]);
+
+  const sessionsById = useMemo(() => {
+    const map = {};
+    for (const s of sessions) {
+      map[s.id] = s;
+    }
+    return map;
+  }, [sessions]);
+
+  const visibleEvents = useMemo(() => {
+    if (!selectedSessionId) return events;
+    return events.filter((ev) => ev.session_id === selectedSessionId);
+  }, [events, selectedSessionId]);
+
+  const handleToggleSession = useCallback((sessionId) => {
+    setSelectedSessionId((prev) => (prev === sessionId ? null : sessionId));
+  }, []);
+
+  const engineOk = !healthError && health?.status === 'ok';
+  const dbOk = !healthError && Boolean(health?.database?.ok);
+  const ghostOk = !healthError && Boolean(health?.ghost?.ok);
+  const aiName = health?.llm?.configured ? health.llm.provider : null;
+  const eventCount = useMemo(() => events.filter((e) => e.type !== 'MILESTONE').length, [events]);
+
+  // Existing sessions count as acknowledged on first load, so only activity that arrives afterwards cocks a strip.
+  useEffect(() => {
+    if (loaded && !ackInitRef.current) {
+      ackInitRef.current = true;
+      setAcked(Object.fromEntries(sessions.map((x) => [x.id, x.event_count ?? 0])));
+    }
+  }, [loaded, sessions]);
+
+  const isCocked = useCallback(
+    (x) => loaded && ackInitRef.current && (acked[x.id] ?? -1) < (x.event_count ?? 0),
+    [acked, loaded],
+  );
+
+  // Watching a session acknowledges it, including everything that arrives while you watch.
+  const selectedCount = selectedSessionId ? sessionsById[selectedSessionId]?.event_count : undefined;
+  useEffect(() => {
+    if (selectedSessionId && selectedCount != null) {
+      setAcked((prev) => (prev[selectedSessionId] === selectedCount ? prev : { ...prev, [selectedSessionId]: selectedCount }));
+    }
+  }, [selectedSessionId, selectedCount]);
+
+  const cockedCount = sessions.filter(isCocked).length;
+  const acknowledgeAll = () => setAcked(Object.fromEntries(sessions.map((x) => [x.id, x.event_count ?? 0])));
+
+  const focus = (selectedSessionId && sessionsById[selectedSessionId]) || sessions[0] || null;
+  const focusCocked = focus ? isCocked(focus) : false;
+  const focusActor =
+    focus?.actor === 'AUTOMATED_BOT' ? 'Bot' : focus?.actor === 'HUMAN_OPERATOR' ? 'Human operator' : 'Not classified yet';
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-deck-900 font-board text-cloud">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-deck-600 bg-deck-800 px-5 py-3">
+        <div className="flex items-center gap-3.5">
+          <TrapMark className="h-10 w-10" />
+          <div className="leading-tight">
+            <p className="font-boardc text-[22px] font-semibold tracking-tight text-white">BearTrap Watch</p>
+            <p className="text-sm text-cloud-2">Live attacker activity</p>
+          </div>
+          <span
+            className={`ml-1 inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-bold ${
+              wsState === 'LIVE' ? 'bg-sig-ok/15 text-sig-ok' : 'bg-sig-amber/15 text-sig-amber'
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${wsState === 'LIVE' ? 'animate-pulse bg-sig-ok' : 'bg-sig-amber'}`} aria-hidden="true" />
+            {wsState}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Light ok={engineOk} warn={!engineOk && !healthError} label="Engine" value={healthError ? 'offline' : health?.status || '…'} />
+          <Light ok={dbOk} label="Database" value={dbOk ? 'ok' : 'error'} />
+          <Light
+            ok={ghostOk}
+            warn={!ghostOk}
+            label="Ghost admin"
+            value={ghostOk ? (health?.ghost?.age_s != null ? `ok, ${health.ghost.age_s}s ago` : 'ok') : health?.ghost?.error || 'waiting'}
+          />
+          {aiName && <Light ok label="AI" value={aiName} />}
+
+          <span className="hidden h-6 w-px bg-deck-600 md:block" aria-hidden="true" />
+
+          <div className="flex items-baseline gap-5 text-[15px]">
+            <span><span className="font-boardc text-xl font-semibold text-white">{sessions.length}</span> <span className="text-cloud-2">sessions</span></span>
+            <span><span className="font-boardc text-xl font-semibold text-white">{eventCount}</span> <span className="text-cloud-2">events</span></span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              fetchHealth();
+              fetchInitialState();
+            }}
+            title="Refresh"
+            aria-label="Refresh telemetry"
+            className="rounded border border-deck-500 p-2 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-white"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-2 rounded border border-deck-500 px-3 py-1.5 text-[15px] font-medium text-cloud transition-colors hover:border-cloud-3 hover:bg-deck-700"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* The rack: one flight strip per attacker */}
+        <aside className="flex max-h-80 w-full shrink-0 flex-col border-b border-deck-600 bg-deck-900 lg:max-h-none lg:w-[26rem] lg:border-b-0 lg:border-r">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-deck-600 px-5 py-3">
+            <h2 className="font-boardc text-xl font-semibold text-white">
+              Active Sessions <span className="ml-1 text-[15px] font-medium text-cloud-2">{sessions.length}</span>
+            </h2>
+            {cockedCount > 0 ? (
+              <button
+                type="button"
+                onClick={acknowledgeAll}
+                className="inline-flex items-center gap-1.5 rounded bg-sig-amber px-2.5 py-1 text-sm font-bold text-strip-ink transition-colors hover:bg-[#ffc762]"
+              >
+                <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
+                Acknowledge {cockedCount}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!selectedSessionId}
+                onClick={() => setSelectedSessionId(null)}
+                className={`rounded px-2 py-1 text-[15px] font-medium transition-colors ${
+                  selectedSessionId ? 'text-sig-amber hover:bg-sig-amber/10' : 'cursor-default text-cloud-3'
+                }`}
+              >
+                All Sessions
+              </button>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+            {sessions.length === 0 ? (
+              <div className="px-5 py-10">
+                <p className="font-boardc text-2xl font-semibold text-white">No attackers yet.</p>
+                <p className="mt-2 text-[17px] leading-relaxed text-cloud-2">
+                  Each visitor gets a strip here. It slides out of line when something new happens, and its gauge fills as they dig deeper.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-2 py-3 pl-3">
+                {sessions.map((x) => (
+                  <SessionStrip
+                    key={x.id}
+                    session={x}
+                    selected={selectedSessionId === x.id}
+                    cocked={isCocked(x) && selectedSessionId !== x.id}
+                    onSelect={() => handleToggleSession(x.id)}
+                    age={formatRelativeTime(x.last_active_at || x.started_at)}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {focus && (
+            <section aria-label="Attacker in focus" className="shrink-0 border-b border-deck-600 bg-deck-900 px-5 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+                <div className="min-w-0">
+                  <p className="text-[15px] text-cloud-2">{selectedSessionId ? 'Watching' : 'Most recent attacker'}</p>
+                  <p className="font-boardc text-[34px] font-semibold leading-tight text-white">{focus.ip}</p>
+                  <p className="mt-0.5 text-[15px] text-cloud-2">
+                    {focusActor}, {focus.surface === 'TERMINAL' ? 'in the terminal' : 'on the portal'}, depth{' '}
+                    <span className="font-semibold text-sig-amber">{focus.depth ?? 0}</span>
+                    {focus.visits > 1 && <span className="text-sig-amber">, returning visitor (visit {focus.visits})</span>}
+                  </p>
+                </div>
+                {focusCocked && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSessionId(focus.id)}
+                    className="inline-flex items-center gap-2 rounded bg-sig-amber px-3.5 py-2 text-[15px] font-bold text-strip-ink transition-colors hover:bg-[#ffc762]"
+                  >
+                    <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
+                    Acknowledge new activity
+                  </button>
+                )}
+              </div>
+              <div className="mt-4">
+                <DescentTrack milestones={milestones[focus.id] || []} />
+              </div>
+            </section>
+          )}
+
+          <LiveFeed
+            events={visibleEvents}
+            sessionsById={sessionsById}
+            selectedSessionId={selectedSessionId}
+            highlightedIds={highlightedIds}
+            onClearFilter={() => setSelectedSessionId(null)}
+            onSelectSession={(sid) => setSelectedSessionId(sid)}
+          />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Light({ ok, warn, label, value }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-[15px]">
+      <span className={`h-2.5 w-2.5 rounded-full ${ok ? 'bg-sig-ok' : warn ? 'bg-sig-amber' : 'bg-sig-bot'}`} aria-hidden="true" />
+      <span className="text-cloud-3">{label}</span>
+      <span className={`font-medium ${ok ? 'text-cloud' : warn ? 'text-sig-amber' : 'text-sig-bot'}`}>{value}</span>
+    </span>
+  );
+}
