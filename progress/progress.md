@@ -444,3 +444,42 @@ Each entry: the prompt, then what was done (answers given, files created/modifie
 
 **Files created:** `frontend/src/components/{CaseFile,InvestigationView,AttackGraph,TrapLayout,ViewBoundary}.jsx`, `frontend/src/lib/{caseStory,attackPath,trapStats}.js`, `frontend/src/dashboard/casefile.css`, `scripts/tests/ui_{case_story,attack_path,trap_stats}.test.mjs`, `tools/ui_mock/{mock_server,cdp,verify_ui}.mjs`
 **Files modified:** `frontend/src/pages/Dashboard.jsx`, `frontend/src/components/{CanaryAlert,DescentTrack}.jsx`, `frontend/src/dashboard/{theme.css,index.html}`, `frontend/tailwind.config.js`, `scripts/browser/browser_test.py`, `DESIGN.md`, `progress/progress.md`, rebuilt `frontend/dist-*`
+
+
+---
+
+## Entry 27 - Brainstorm: improving existing features and adding new ones (no code changed)
+
+**Prompt:** Team's improvement list (detect hackers inside, block by method not IP, intent-driven LLM replies, honeytokens, prompt injection for LLM agents, dwell/cost metrics, one-line session verdict, breadcrumb/end-session buttons, reports export, visual simulation with personas, vaccination approve flow, richer attacker-facing surface) plus: no vaccination rules for human attacks yet, and secure the *origin point* of an attack (file/directory the attacker started from). Asked to brainstorm only; "don't change any code".
+
+**Response:** Read-only look at `vaccinator.py`, `nginx/conf.d/decoy.conf`, `main.py` routes, `canaries.py`, `signatures.json` (5 regex signatures), schema, profiler. Findings used in the brainstorm: the vaccinator only sees HTTP text (so shell commands of a human can never become nginx rules); the nginx grammar allows only `deny ip`, `location = path`, and `if ($request_uri|$args ~* sig)`; any unknown path on :8080 falls back to the SPA `index.html` with 200 (a honeypot tell); breadcrumb/end/block endpoints already exist in `main.py`. Proposed: provenance/taint tracking for origin tracing, human-attack rule kinds (gateway entry rules, Sigma/auditd/Falco detections, burned-credential watchlist, hardening checklist), tiered auto-approval, data-driven decoy route table, intent classifier, per-session honeytokens, AI-agent detection, behavioural fingerprint tags, STIX export, simulator button with `simulated` tagging. Build order proposed in the reply. No files other than this log were changed.
+
+
+---
+
+## Entry 28 - Investigation: AI-looking DB replies, and vaccination always "human" (no code changed)
+
+**Prompt:** "when the LLM returns answers it looks like AI output (generic names/roles for `SELECT * FROM Employees`) ... make replies realistic so the attacker stays longer. Also vaccination works for bot and humans but always says it is done by humans; check and tell me can we change that?"
+
+**Findings (read-only):**
+- SQL replies: `dungeon_master._psql_exec` sends every statement to the LLM with `DB_SYSTEM_PROMPT` (only a table list and "plausible, realistic names"); results are cached per statement, not per table, so repeated/related queries can disagree. No seeded table data exists.
+- Vaccination "human" label: no text in the backend or `VaccinePanel.jsx` says "human"; the vaccine flow itself is human-approved by design. Likely real cause found in `database.add_event`: `gap_ms` is measured from the previous event of ANY type, so after a defender approval (DEFENDER_ACTION), the next attacker event gets a huge gap and the profiler reads it as human think-time. Also: classifier uses only the first 60 events, never rechecks a bot vs human flip, tarpit delay may inflate gaps, and `Mozilla` UA/CRED_USE/FILE_DOWNLOAD events add human points.
+- Not reproduced (no Docker here); the cause is inferred from code.
+
+
+---
+
+## Entry 29 - Investigation: why vaccination/sessions always show "bot" (no code changed)
+
+**Prompt:** "Vaccination always says bot not human that's the issue, check and tell me why?" (corrects my previous reading, which assumed it said human).
+
+**Finding:** `profiler.classify_session` checks the User-Agent first and returns AUTOMATED_BOT (86-98%) immediately, before any behaviour, for curl/, python-requests, python-urllib, httpx, sqlmap and similar. Anyone testing vaccination with curl or a script is therefore always "bot", and nothing can flip it later. Second contributor: portal pages auto-fire quick API calls (e.g. `/api/v1/console/overview`), producing sub-200 ms gaps that score as "rapid uniform cadence" even for a person in a browser. Also: the rule/vaccination panel shows no actor at all, so the "bot" seen is the session actor. Not reproduced live (no Docker); inferred from code.
+
+
+---
+
+## Entry 30 - Unified plan toward the one goal: make the attacker believe, stall, learn, defend (no code changed)
+
+**Prompt:** "Everything should work towards one goal: stall the attacker as long as possible by making him believe he's hacking the real server, analyze attack patterns and methods, and implement defenses in the real server. With what we discussed in the last few chats, devise what and all we can do."
+
+**Response:** Consolidated all earlier ideas into one loop (Believe -> Stall -> Learn -> Defend) with four workstreams, a "what could make the attacker leave" list, a metric per stage and a phased build order. See the chat reply. No files other than this log were changed.
