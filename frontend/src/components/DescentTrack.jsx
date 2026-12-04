@@ -38,11 +38,11 @@ export default function DescentTrack({ milestones = [], compact = false }) {
               <li key={s.kind} className="flex items-center" title={`${s.label}: ${hit ? `scored ${reached.get(s.kind)}` : `${s.points} pts available`}`}>
                 {i > 0 && <span className={`h-0.5 w-2.5 ${hit && reached.has(STAGES[i - 1].kind) ? 'bg-fill-amber' : 'bg-deck-600'}`} aria-hidden="true" />}
                 <span
-                  className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 ${
+                  className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${
                     hit ? 'border-sig-amber bg-fill-amber text-strip-ink' : 'border-deck-500 bg-deck-800 text-cloud-3'
                   }`}
                 >
-                  {hit ? <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" /> : <span className="text-[11px] font-semibold">{i + 1}</span>}
+                  {hit ? <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" /> : <span className="text-[13px] font-semibold leading-none">{i + 1}</span>}
                 </span>
                 <span className="sr-only">{s.label}{hit ? ' scored' : ' not reached'}</span>
               </li>

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { groupByStage, headline, summarize } from '@/lib/trapStats.js';
 
 const MARKER = {
-  BOT: { letter: 'B', word: 'bot', live: 'bg-fill-bot text-strip-ink border-transparent' },
+  BOT: { letter: 'B', word: 'bot', live: 'bg-fill-ai text-strip-ink border-transparent' },
   HUM: { letter: 'H', word: 'human', live: 'bg-fill-human text-strip-ink border-transparent' },
   UNK: { letter: 'U', word: 'unknown', live: 'bg-fill-amber text-strip-ink border-transparent' },
 };

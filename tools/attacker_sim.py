@@ -233,15 +233,19 @@ def run_human(base_url: str, demo_ip: str | None, *, pace: float = 0.85) -> str:
     ws.close()
 
     # Download bait HTML and trigger the embedded canary beacon
-    req = urllib.request.Request(f"{base_url}/api/v1/files/Q4_payroll_backup.html", headers=hdrs)
-    with opener.open(req, timeout=10) as resp:
-        html = resp.read().decode("utf-8", errors="replace")
-    m = re.search(r"(/s/[0-9a-f-]{36}\.gif)", html)
-    if m:
-        beacon_path = m.group(1)
-        b_req = urllib.request.Request(f"{base_url}{beacon_path}", headers=hdrs)
-        with opener.open(b_req, timeout=10) as b_resp:
-            print(f"[human] triggered bait beacon {beacon_path} -> {b_resp.status}")
+    try:
+        req = urllib.request.Request(f"{base_url}/api/v1/files/Q4_payroll_backup.html", headers=hdrs)
+        with opener.open(req, timeout=10) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+        m = re.search(r"(/s/[0-9a-f-]{36}\.gif)", html)
+        if m:
+            beacon_path = m.group(1)
+            b_req = urllib.request.Request(f"{base_url}{beacon_path}", headers=hdrs)
+            with opener.open(b_req, timeout=10) as b_resp:
+                print(f"[human] triggered bait beacon {beacon_path} -> {b_resp.status}")
+    except urllib.error.HTTPError as exc:
+        # An older engine without the bait route: the session itself already ran, so report and carry on.
+        print(f"[human] bait download skipped: HTTP {exc.code} (is the backend image up to date? docker compose up -d --build)")
     return sid
 
 

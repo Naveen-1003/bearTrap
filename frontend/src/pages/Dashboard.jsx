@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Check, FileSearch, FileText, History, LogOut, Network, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Activity, Check, ChevronDown, FileSearch, FileText, History, LayoutDashboard, LogOut, Network, RefreshCw, ShieldAlert } from 'lucide-react';
 import LiveFeed from '@/components/LiveFeed.jsx';
 import SessionStrip from '@/components/SessionStrip.jsx';
 import DescentTrack from '@/components/DescentTrack.jsx';
@@ -10,9 +10,13 @@ import VaccinePanel from '@/components/VaccinePanel.jsx';
 import InvestigationView from '@/components/InvestigationView.jsx';
 import CaseFile from '@/components/CaseFile.jsx';
 import TrapLayout from '@/components/TrapLayout.jsx';
+import Overview from '@/components/Overview.jsx';
+import StoryLine from '@/components/StoryLine.jsx';
+import TerminalMirror from '@/components/TerminalMirror.jsx';
 import ViewBoundary from '@/components/ViewBoundary.jsx';
 import { TrapMark } from '@/components/TrapMark.jsx';
 import ThemeSwitch from '@/components/ThemeSwitch.jsx';
+import { isMuted } from '@/lib/trapStats.js';
 
 const MAX_EVENTS = 400;
 const MAX_SEEN_IDS = 5000;
@@ -33,7 +37,7 @@ function formatRelativeTime(iso) {
 }
 
 // Deep links: #view=<tab>&s=<session id>. Lets a screen be shared or reloaded exactly as it was.
-const TAB_IDS = ['feed', 'investigation', 'dossier', 'replay', 'case', 'vaccines'];
+const TAB_IDS = ['overview', 'feed', 'investigation', 'dossier', 'replay', 'case', 'vaccines'];
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readHash() {
@@ -69,7 +73,7 @@ function sortSessionsDesc(list) {
 }
 
 const VIEW_GROUPS = [
-  { label: 'Watch', tabs: [{ id: 'feed', label: 'Live Feed', icon: Activity }] },
+  { label: 'Watch', tabs: [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }, { id: 'feed', label: 'Live Feed', icon: Activity }] },
   {
     label: 'Investigate',
     tabs: [
@@ -95,7 +99,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
   const [acked, setAcked] = useState({}); // session id -> event count already acknowledged
   const [loaded, setLoaded] = useState(false);
   const [hashTick, setHashTick] = useState(0);
-  const [activeTab, setActiveTab] = useState(() => readHash().tab || 'feed'); // feed | investigation | dossier | replay | case | vaccines
+  const [activeTab, setActiveTab] = useState(() => readHash().tab || 'overview'); // overview | feed | investigation | dossier | replay | case | vaccines
   const [rules, setRules] = useState([]);
   const [metrics, setMetrics] = useState(null);
   const [canaryAlerts, setCanaryAlerts] = useState([]);
@@ -651,6 +655,35 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
   const cockedCount = sessions.filter(isCocked).length;
   const acknowledgeAll = () => setAcked(Object.fromEntries(sessions.map((x) => [x.id, x.event_count ?? 0])));
 
+  const [showEnded, setShowEnded] = useState(false);
+  const [sysOpen, setSysOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(true);
+  const [sessionsOpen, setSessionsOpen] = useState(false); // phones and tablets: the list is a drawer
+  const sysRef = useRef(null);
+  useEffect(() => {
+    if (!sysOpen) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setSysOpen(false);
+    const onDown = (e) => sysRef.current && !sysRef.current.contains(e.target) && setSysOpen(false);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [sysOpen]);
+  const liveSessions = useMemo(() => sessions.filter((x) => !isMuted(x) || x.id === selectedSessionId), [sessions, selectedSessionId]);
+  const endedSessions = useMemo(() => sessions.filter((x) => isMuted(x) && x.id !== selectedSessionId), [sessions, selectedSessionId]);
+  const renderStrip = (x) => (
+    <SessionStrip
+      key={x.id}
+      session={x}
+      selected={selectedSessionId === x.id}
+      cocked={isCocked(x) && selectedSessionId !== x.id}
+      onSelect={() => handleToggleSession(x.id)}
+      age={formatRelativeTime(x.last_active_at || x.started_at)}
+    />
+  );
+
   const focus = (selectedSessionId && sessionsById[selectedSessionId]) || sessions[0] || null;
   const focusCocked = focus ? isCocked(focus) : false;
   const focusProfile = focus ? profiles[focus.id] : null;
@@ -702,7 +735,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
   }, []);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-deck-900 font-board text-cloud">
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-deck-900 font-board text-cloud">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-deck-600 bg-deck-800 px-4 py-2 sm:px-5 sm:py-3">
         <div className="flex items-center gap-3.5">
           <TrapMark className="h-10 w-10" />
@@ -721,24 +754,37 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <span className="md:hidden">
-            <Light
-              ok={engineOk && dbOk && ghostOk}
-              warn={!healthError && !(engineOk && dbOk && ghostOk)}
-              label="Systems"
-              value={healthError ? 'offline' : engineOk && dbOk && ghostOk ? 'all ok' : 'check'}
-            />
-          </span>
-          <div className="hidden flex-wrap items-center gap-x-6 gap-y-2 md:flex">
-            <Light ok={engineOk} warn={!engineOk && !healthError} label="Engine" value={healthError ? 'offline' : health?.status || '…'} />
-            <Light ok={dbOk} label="Database" value={dbOk ? 'ok' : 'error'} />
-            <Light
-              ok={ghostOk}
-              warn={!ghostOk}
-              label="Ghost admin"
-              value={ghostOk ? (health?.ghost?.age_s != null ? `ok, ${health.ghost.age_s}s ago` : 'ok') : health?.ghost?.error || 'waiting'}
-            />
-            {aiName && <Light ok label="AI" value={aiName} />}
+          <div ref={sysRef} className="relative">
+            <button
+              type="button"
+              aria-expanded={sysOpen}
+              aria-controls="systems-detail"
+              onClick={() => setSysOpen((v) => !v)}
+              className="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded px-2 transition-colors hover:bg-deck-700 sm:min-h-0 sm:py-1"
+            >
+              <Light
+                ok={engineOk && dbOk && ghostOk}
+                warn={!healthError && !(engineOk && dbOk && ghostOk)}
+                label="Systems"
+                value={healthError ? 'offline' : engineOk && dbOk && ghostOk ? 'all ok' : 'check'}
+              />
+              <ChevronDown className={`h-4 w-4 text-cloud-3 transition-transform ${sysOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+            {sysOpen && (
+              <div id="systems-detail" className="absolute left-0 top-full z-40 mt-2 w-max max-w-[90vw] space-y-2 rounded border border-deck-600 bg-deck-800 p-3 shadow-lg sm:left-auto sm:right-0">
+                <Light ok={engineOk} warn={!engineOk && !healthError} label="Engine" value={healthError ? 'offline' : health?.status || '…'} />
+                <div><Light ok={dbOk} label="Database" value={dbOk ? 'ok' : 'error'} /></div>
+                <div>
+                  <Light
+                    ok={ghostOk}
+                    warn={!ghostOk}
+                    label="Ghost admin"
+                    value={ghostOk ? (health?.ghost?.age_s != null ? `ok, ${health.ghost.age_s}s ago` : 'ok') : health?.ghost?.error || 'waiting'}
+                  />
+                </div>
+                {aiName && <div><Light ok label="AI" value={aiName} /></div>}
+              </div>
+            )}
           </div>
 
           <span className="hidden h-6 w-px bg-deck-600 md:block" aria-hidden="true" />
@@ -758,14 +804,14 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
             }}
             title="Refresh"
             aria-label="Refresh telemetry"
-            className="rounded border border-deck-500 p-2 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-hi"
+            className="inline-flex min-h-[2.75rem] min-w-[2.75rem] items-center justify-center rounded border border-deck-500 p-2 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-hi sm:min-h-0 sm:min-w-0"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-2 rounded border border-deck-500 px-3 py-1.5 text-[15px] font-medium text-cloud transition-colors hover:border-cloud-3 hover:bg-deck-700"
+            className="inline-flex min-h-[2.75rem] items-center gap-2 rounded border border-deck-500 px-3 py-1.5 text-[15px] font-medium text-cloud transition-colors hover:border-cloud-3 hover:bg-deck-700 sm:min-h-0"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             <span>Sign out</span>
@@ -773,13 +819,25 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
         </div>
       </header>
 
+      <a href="#defender-views" onClick={(e) => { e.preventDefault(); document.querySelector('#defender-views button')?.focus(); }} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-fill-amber focus:px-3 focus:py-1.5 focus:text-[14px] focus:font-bold focus:text-strip-ink">
+        Skip to the views
+      </a>
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* The rack: one flight strip per attacker */}
-        <aside className="flex max-h-44 w-full shrink-0 flex-col border-b border-deck-600 bg-deck-900 sm:max-h-60 lg:max-h-none lg:w-[26rem] lg:border-b-0 lg:border-r">
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-deck-600 px-5 py-3">
+        <aside className={`flex w-full shrink-0 flex-col border-b border-deck-600 bg-deck-900 lg:max-h-none lg:w-[26rem] lg:border-b-0 lg:border-r ${sessionsOpen ? 'max-h-[55vh]' : 'max-h-none'}`}>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-deck-600 px-5 py-3">
             <h2 className="font-boardc text-xl font-semibold text-hi">
               Active Sessions <span className="ml-1 text-[15px] font-medium text-cloud-2">{sessions.length}</span>
             </h2>
+            <button
+              type="button"
+              aria-expanded={sessionsOpen}
+              aria-controls="session-list"
+              onClick={() => setSessionsOpen((v) => !v)}
+              className="inline-flex min-h-[2.75rem] items-center gap-1 rounded border border-deck-500 px-3 text-[14.5px] font-semibold text-cloud-2 hover:bg-deck-700 hover:text-hi lg:hidden"
+            >
+              {sessionsOpen ? 'Hide list' : 'Show list'}
+            </button>
             {cockedCount > 0 ? (
               <button
                 type="button"
@@ -803,7 +861,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
             )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div id="session-list" className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${sessionsOpen ? '' : 'hidden'} lg:block`}>
             {sessions.length === 0 ? (
               <div className="px-5 py-10">
                 <p className="font-boardc text-2xl font-semibold text-hi">No attackers yet.</p>
@@ -812,18 +870,25 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                 </p>
               </div>
             ) : (
-              <ul className="space-y-2 py-3 pl-3">
-                {sessions.map((x) => (
-                  <SessionStrip
-                    key={x.id}
-                    session={x}
-                    selected={selectedSessionId === x.id}
-                    cocked={isCocked(x) && selectedSessionId !== x.id}
-                    onSelect={() => handleToggleSession(x.id)}
-                    age={formatRelativeTime(x.last_active_at || x.started_at)}
-                  />
-                ))}
-              </ul>
+              <>
+                <ul className="space-y-2 py-3 pl-3">
+                  {liveSessions.map(renderStrip)}
+                </ul>
+                {endedSessions.length > 0 && (
+                  <div className="pb-3 pl-3 pr-5">
+                    <button
+                      type="button"
+                      aria-expanded={showEnded}
+                      onClick={() => setShowEnded((v) => !v)}
+                      className="flex w-full items-center justify-between rounded border border-deck-600 px-3 py-2 text-[14.5px] font-semibold text-cloud-2 transition-colors hover:bg-deck-700 hover:text-hi"
+                    >
+                      <span>Ended or blocked ({endedSessions.length})</span>
+                      <span aria-hidden="true">{showEnded ? 'Hide' : 'Show'}</span>
+                    </button>
+                    {showEnded && <ul className="mt-2 space-y-2 -ml-3 pl-3">{endedSessions.map(renderStrip)}</ul>}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </aside>
@@ -838,7 +903,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
             onDismiss={dismissCanaryAlert}
           />
 
-          {focus && activeTab !== 'investigation' && activeTab !== 'case' && (
+          {focus && activeTab !== 'overview' && activeTab !== 'investigation' && activeTab !== 'case' && (
             <section aria-label="Attacker in focus" className="shrink-0 border-b border-deck-600 bg-deck-900 px-5 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5">
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
@@ -856,6 +921,14 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                     )}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  aria-expanded={focusOpen}
+                  onClick={() => setFocusOpen((v) => !v)}
+                  className="inline-flex items-center rounded border border-deck-500 px-2.5 py-1 text-[13.5px] font-semibold text-cloud-2 transition-colors hover:bg-deck-700 hover:text-hi"
+                >
+                  {focusOpen ? 'Hide details' : 'Show details'}
+                </button>
                 {focusCocked && (
                   <button
                     type="button"
@@ -867,17 +940,22 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                   </button>
                 )}
               </div>
-              <div className="mt-1.5">
-                <DescentTrack milestones={milestones[focus.id] || []} compact />
-              </div>
+              {focusOpen && (
+                <>
+                  <StoryLine session={focus} milestones={milestones[focus.id] || []} events={events} />
+                  <div className="mt-1.5">
+                    <DescentTrack milestones={milestones[focus.id] || []} compact />
+                  </div>
+                </>
+              )}
             </section>
           )}
 
           {/* Workspace views, grouped by what you are doing: watch, investigate, report, defend */}
-          <nav aria-label="Defender views" className="flex shrink-0 flex-nowrap items-center gap-x-1 overflow-x-auto border-b border-deck-600 bg-deck-900 px-3 py-2">
+          <nav id="defender-views" aria-label="Defender views" className="flex shrink-0 flex-nowrap items-center gap-x-2 overflow-x-auto border-b border-deck-600 bg-deck-800 px-4 py-2.5">
             {VIEW_GROUPS.map((group, gi) => (
-              <div key={group.label} role="group" aria-label={group.label} className="flex shrink-0 items-center gap-0.5">
-                {gi > 0 && <span className="mx-1 hidden h-5 w-px bg-deck-600 sm:block" aria-hidden="true" />}
+              <div key={group.label} role="group" aria-label={group.label} className="flex shrink-0 items-center gap-1.5">
+                {gi > 0 && <span className="mx-1.5 hidden h-7 w-px bg-deck-500 sm:block" aria-hidden="true" />}
                 <span className="mr-1 hidden text-[12.5px] uppercase tracking-wider text-cloud-3 min-[1700px]:inline">{group.label}</span>
                 {group.tabs.map((tab) => {
                   const Icon = tab.icon;
@@ -889,11 +967,13 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                       type="button"
                       aria-current={active ? 'page' : undefined}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-1.5 py-1.5 text-[14px] font-medium transition-colors ${
-                        active ? 'bg-deck-700 text-hi ring-1 ring-deck-500' : 'text-cloud-2 hover:bg-deck-800 hover:text-hi'
+                      className={`inline-flex min-h-[2.75rem] shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-[14.5px] font-semibold transition-colors sm:min-h-0 ${
+                        active
+                          ? 'border-fill-amber bg-deck-700 text-hi shadow-[inset_0_-3px_0_0_#ffb938]'
+                          : 'border-deck-600 bg-deck-900 text-cloud hover:border-deck-500 hover:bg-deck-700 hover:text-hi'
                       }`}
                     >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      <Icon className={`h-4 w-4 ${active ? 'text-sig-amber' : 'text-cloud-3'}`} aria-hidden="true" />
                       <span>{tab.label}</span>
                       {badge > 0 && (
                         <span className="rounded-sm bg-fill-amber px-1.5 py-px text-[12.5px] font-bold text-strip-ink">
@@ -908,9 +988,25 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
           </nav>
 
           <ViewBoundary resetKey={`${activeTab}:${focus?.id || ''}`}>
+          {activeTab === 'overview' && (
+            <Overview
+              sessions={sessions}
+              metrics={metrics}
+              milestones={milestones}
+              events={events}
+              canaryAlerts={canaryAlerts}
+              selectedSessionId={selectedSessionId}
+              onSelectSession={(sid) => setSelectedSessionId(sid)}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
           {activeTab === 'feed' && (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
               <TrapLayout sessions={sessions} metrics={metrics} milestones={milestones} />
+              <div className="flex h-[15rem] shrink-0 flex-col border-b border-deck-600 bg-deck-900 px-5 py-3">
+                <TerminalMirror events={events} session={focus} />
+              </div>
+              <div className="flex h-[36rem] shrink-0 flex-col">
               <LiveFeed
                 events={visibleEvents}
                 sessionsById={sessionsById}
@@ -919,6 +1015,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                 onClearFilter={() => setSelectedSessionId(null)}
                 onSelectSession={(sid) => setSelectedSessionId(sid)}
               />
+              </div>
             </div>
           )}
           {activeTab === 'investigation' && (

@@ -219,6 +219,10 @@ export default function FakeAdminLogin({ onLoginSuccess }) {
             <p className="mt-8 text-xs leading-relaxed text-ink-3">
               Administrative sessions and shell commands are recorded under SOC 2 controls. Authorised use only.
             </p>
+            <p className="mt-3 text-xs leading-relaxed text-ink-3">
+              Locked out or password expired? Contact the IT Service Desk on ext. 4410 or raise a ticket at servicedesk.fincore.internal. This site uses one
+              strictly necessary session cookie to keep you signed in.
+            </p>
           </div>
         </div>
       </main>

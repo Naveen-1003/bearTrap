@@ -15,6 +15,34 @@ function formatDwell(ms) {
   return `${m}m ${sec % 60}s`;
 }
 
+const stamp = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '';
+};
+
+/** Detected, drafted, approved, enforced. Only steps that have really happened are filled; times come from the rule record. */
+function RuleTimeline({ rule }) {
+  const applied = rule.status === 'APPLIED';
+  const steps = [
+    { label: 'Attack detected', time: stamp(rule.created_at), done: true },
+    { label: 'Rule drafted and checked', time: stamp(rule.created_at), done: true },
+    { label: rule.status === 'FAILED' ? 'Validation failed' : 'Approved', time: applied ? stamp(rule.applied_at) : '', done: applied || rule.status === 'ROLLED_BACK' },
+    { label: rule.status === 'ROLLED_BACK' ? 'Rolled back' : 'Enforced at the gateway', time: '', done: applied || rule.status === 'ROLLED_BACK' },
+  ];
+  return (
+    <ol className="mt-3 flex flex-wrap gap-x-5 gap-y-1" aria-label="Rule timeline">
+      {steps.map((st) => (
+        <li key={st.label} className="flex items-center gap-1.5 text-[13.5px]">
+          <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${st.done ? 'bg-fill-ok' : 'border-2 border-deck-500'}`} />
+          <span className={st.done ? 'font-semibold text-hi' : 'text-cloud-3'}>{st.label}</span>
+          {st.time && <span className="text-cloud-3">{st.time}</span>}
+          <span className="sr-only">{st.done ? ', done' : ', not yet'}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /**
  * Auto-Vaccination rule review & approval panel + live impact metrics.
  */
@@ -174,6 +202,8 @@ export default function VaccinePanel({
                     )}
                   </div>
                 </div>
+
+                <RuleTimeline rule={rule} />
 
                 <div className="mt-3 space-y-2">
                   <div>

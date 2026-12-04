@@ -3,6 +3,40 @@ import FakeAdminLogin from '@/pages/FakeAdminLogin.jsx';
 import FakeInternalPortal from '@/pages/FakeInternalPortal.jsx';
 import FakeTerminal from '@/pages/FakeTerminal.jsx';
 
+const KNOWN_PATHS = new Set(['/', '/admin', '/login', '/index.html', '/terminal']);
+
+function NotFound({ onHome }) {
+  return (
+    <main className="flex min-h-screen flex-col items-center justify-center bg-work px-6 text-center font-sans text-ink">
+      <p className="font-mono text-sm text-ink-3">Error 404</p>
+      <h1 className="mt-2 text-[26px] font-bold tracking-tight">This page could not be found</h1>
+      <p className="mt-2 max-w-md text-[15px] text-ink-2">
+        The address may be mistyped, or the page may have moved during the last gateway release. Return to the Ops Console to continue.
+      </p>
+      <button type="button" onClick={onHome} className="mt-6 rounded-md bg-pine-800 px-4 py-2.5 text-[15px] font-semibold text-white hover:bg-pine-700">
+        Back to the console
+      </button>
+    </main>
+  );
+}
+
+function SessionSkeleton() {
+  return (
+    <div className="min-h-screen bg-work p-6" role="status" aria-live="polite">
+      <span className="sr-only">Restoring your session</span>
+      <div className="mx-auto max-w-5xl space-y-4" aria-hidden="true">
+        <div className="h-8 w-56 animate-pulse rounded bg-line motion-reduce:animate-none" />
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-lg bg-line/70 motion-reduce:animate-none" />
+          ))}
+        </div>
+        <div className="h-56 animate-pulse rounded-lg bg-line/70 motion-reduce:animate-none" />
+      </div>
+    </div>
+  );
+}
+
 function readRoute() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   return { path, search: window.location.search };
@@ -74,13 +108,9 @@ export default function PortalApp() {
     );
   }
 
-  if (checkingSession) {
-    return (
-      <div className="min-h-screen bg-work text-ink-3 flex items-center justify-center font-sans text-sm" role="status">
-        Restoring your session…
-      </div>
-    );
-  }
+  if (!KNOWN_PATHS.has(route.path)) return <NotFound onHome={() => navigate('/admin')} />;
+
+  if (checkingSession) return <SessionSkeleton />;
 
   if (portalSession) {
     return (

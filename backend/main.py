@@ -20,6 +20,7 @@ import database
 import pipeline
 from config import load_settings
 from middleware import canaries, profiler, sysinfo
+from middleware.demo_runner import PERSONAS, DemoRunner, persona_catalog
 from middleware.dungeon_master import DungeonMaster, attacker_key_for
 from middleware.llm_adapter import build_router
 from middleware.vaccinator import Vaccinator, build_iptables_snippet, is_allowlisted_ip
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
     )
     app.state.mitre = profiler.MitreMapper()
     app.state.vaccinator = Vaccinator(exchange_dir=settings.exchange_dir)
+    app.state.demo = DemoRunner()
     await canaries.ensure_planted_credentials(app.state.pool)
     app.state.warmup = asyncio.create_task(_warmup_llm(router))
     app.state.sweeper = asyncio.create_task(_session_sweeper(app))
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
     finally:
         app.state.warmup.cancel()
         app.state.sweeper.cancel()
+        await app.state.demo.stop()
         await router.aclose()
         await app.state.pool.close()
 
@@ -116,6 +119,10 @@ async def _validation_error(_request: Request, _exc: RequestValidationError) -> 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=256)
     password: str = Field(..., min_length=0, max_length=256)
+
+
+class DemoRunRequest(BaseModel):
+    persona: str = Field(..., min_length=1, max_length=20)
 
 
 class TokenLogin(BaseModel):
@@ -1179,3 +1186,31 @@ async def ws_dashboard(websocket: WebSocket) -> None:
         pass
     finally:
         await app.state.hub.disconnect(websocket)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Guided demo (defender dashboard). Runs one of three fixed scripted attackers against this engine's own trap routes.
+
+@app.get("/api/demo/personas", dependencies=[Depends(require_defender)])
+async def api_demo_personas() -> dict[str, Any]:
+    return {"personas": persona_catalog(), "status": app.state.demo.state.public()}
+
+
+@app.get("/api/demo/status", dependencies=[Depends(require_defender)])
+async def api_demo_status() -> dict[str, Any]:
+    return app.state.demo.state.public()
+
+
+@app.post("/api/demo/run", dependencies=[Depends(require_defender)])
+async def api_demo_run(body: DemoRunRequest) -> JSONResponse:
+    if body.persona not in PERSONAS:
+        raise HTTPException(status_code=400, detail="Unknown persona")
+    if not app.state.demo.start(body.persona):
+        return JSONResponse({"ok": False, "detail": "A demo is already running", **app.state.demo.state.public()}, status_code=409)
+    return JSONResponse({"ok": True, **app.state.demo.state.public()})
+
+
+@app.post("/api/demo/stop", dependencies=[Depends(require_defender)])
+async def api_demo_stop() -> dict[str, Any]:
+    await app.state.demo.stop()
+    return {"ok": True, **app.state.demo.state.public()}
