@@ -113,7 +113,7 @@ export default function SessionReplay({ session, onUnauthorized }) {
                 setCursor(0);
               }}
               aria-label="Restart replay"
-              className="rounded border border-deck-500 p-1.5 text-cloud-2 hover:border-cloud-3 hover:bg-deck-700 hover:text-white"
+              className="rounded border border-deck-500 p-1.5 text-cloud-2 hover:border-cloud-3 hover:bg-deck-700 hover:text-hi"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -124,7 +124,7 @@ export default function SessionReplay({ session, onUnauthorized }) {
                 setCursor((c) => Math.max(0, c - 1));
               }}
               aria-label="Previous step"
-              className="rounded border border-deck-500 p-1.5 text-cloud-2 hover:border-cloud-3 hover:bg-deck-700 hover:text-white"
+              className="rounded border border-deck-500 p-1.5 text-cloud-2 hover:border-cloud-3 hover:bg-deck-700 hover:text-hi"
             >
               <SkipBack className="h-4 w-4" />
             </button>
@@ -134,7 +134,7 @@ export default function SessionReplay({ session, onUnauthorized }) {
                 if (!playing && cursor >= events.length - 1) setCursor(0);
                 setPlaying((p) => !p);
               }}
-              className="inline-flex items-center gap-1.5 rounded bg-sig-amber px-3 py-1.5 text-[14.5px] font-bold text-strip-ink hover:bg-[#ffc762]"
+              className="inline-flex items-center gap-1.5 rounded bg-fill-amber px-3 py-1.5 text-[14.5px] font-bold text-strip-ink hover:brightness-110"
             >
               {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               {playing ? 'Pause' : 'Play'}
@@ -146,14 +146,14 @@ export default function SessionReplay({ session, onUnauthorized }) {
                 setCursor((c) => Math.min(events.length - 1, c + 1));
               }}
               aria-label="Next step"
-              className="rounded border border-deck-500 p-1.5 text-cloud-2 hover:border-cloud-3 hover:bg-deck-700 hover:text-white"
+              className="rounded border border-deck-500 p-1.5 text-cloud-2 hover:border-cloud-3 hover:bg-deck-700 hover:text-hi"
             >
               <SkipForward className="h-4 w-4" />
             </button>
           </div>
 
           <div className="flex items-center gap-3 text-[14px]">
-            <span className="font-mono text-cloud">
+            <span className="font-board text-cloud">
               Step {cursor + 1} / {events.length} · +{formatOffset(curOffset)}
             </span>
             <div className="flex rounded border border-deck-600 bg-deck-800 p-0.5">
@@ -163,7 +163,7 @@ export default function SessionReplay({ session, onUnauthorized }) {
                   type="button"
                   onClick={() => setSpeed(s)}
                   className={`rounded-sm px-2 py-0.5 text-[13px] font-semibold ${
-                    speed === s ? 'bg-sig-amber text-strip-ink' : 'text-cloud-2 hover:text-white'
+                    speed === s ? 'bg-fill-amber text-strip-ink' : 'text-cloud-2 hover:text-hi'
                   }`}
                 >
                   {s}x
@@ -190,9 +190,9 @@ export default function SessionReplay({ session, onUnauthorized }) {
 
         {/* MITRE chips for current step */}
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px]">
-          <span className="rounded-sm bg-deck-700 px-2 py-0.5 font-mono text-cloud">{current.type}</span>
+          <span className="rounded-sm bg-deck-700 px-2 py-0.5 font-board text-cloud">{current.type}</span>
           {current.mitre_id && (
-            <span className="rounded-sm bg-sig-amber/15 px-2 py-0.5 font-mono text-sig-amber">
+            <span className="rounded-sm bg-sig-amber/15 px-2 py-0.5 font-board text-sig-amber">
               {current.mitre_id} · {current.mitre_name}
             </span>
           )}
@@ -203,7 +203,7 @@ export default function SessionReplay({ session, onUnauthorized }) {
       </div>
 
       {/* Transcript viewport */}
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-deck-900 p-5 font-mono text-[13.5px]">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-deck-900 p-5 font-board text-[13.5px]">
         {shown.map((ev, idx) => {
           const offset = Math.max(0, (new Date(ev.created_at).getTime() || startTs) - startTs);
           const isCurrent = idx === cursor;
@@ -225,7 +225,7 @@ export default function SessionReplay({ session, onUnauthorized }) {
                   {ev.source && <span>{ev.source}</span>}
                 </div>
               </div>
-              <div className="mt-1 break-all text-white">
+              <div className="mt-1 break-all text-hi">
                 <span className="mr-2 text-sig-amber">$</span>
                 {ev.input}
               </div>

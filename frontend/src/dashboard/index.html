@@ -1,10 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
     <title>BearTrap Watch</title>
+    <!-- Apply the saved (or system) theme before first paint so there is no flash. Mirrors src/dashboard/theme.js. -->
+    <script>
+      (function () {
+        var d = document.documentElement;
+        try {
+          var p = localStorage.getItem('bt-theme');
+          var dark = p === 'dark' || (p !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          d.setAttribute('data-theme', dark ? 'dark' : 'light');
+        } catch (e) {
+          var dk = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          d.setAttribute('data-theme', dk ? 'dark' : 'light');
+        }
+      })();
+    </script>
   </head>
   <body class="bg-deck-900 text-cloud antialiased">
     <div id="root"></div>

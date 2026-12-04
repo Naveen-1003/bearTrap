@@ -91,6 +91,8 @@ Two deliberately different worlds share one codebase.
 
 ## Typography
 
+**Update 2026-12-04 (dashboard only):** the board now uses **Bitcount Single** (variable pixel font, self-hosted) for everything, with **Modern Cyber Tech** reserved for headings once its file is added (until then headings fall through to Bitcount). The board has a **light and a dark theme** (System / Light / Dark switch in the header, default follows the OS, choice kept in localStorage key `bt-theme`). Colours are CSS variables in `frontend/src/dashboard/theme.css`; solid signal chips use `fill-*` colours that stay bright in both themes, signal text uses `sig-*` which is darker in light for AA contrast. The portal is unchanged. The Barlow/JetBrains description below is the previous dashboard.
+
 Portal: Public Sans (one family) with JetBrains Mono only for hostnames, paths and the connection string. Board: Barlow for UI text, Barlow Semi Condensed for strip callsigns, headings and numerals, JetBrains Mono only for commands and raw output. Floor of 15px on the board (it is read from a distance); tabular numerals everywhere. All fonts are self-hosted npm packages, so the attacker-facing page makes no third-party request.
 
 ## Layout
@@ -119,3 +121,21 @@ Flat. Panels use one hairline border and no shadow. The only shadow is the sign-
 - Do pair colour with text. Don't add a coloured side stripe to cards.
 - Don't add a third-party font or script to the portal.
 - Keep the browser-test locators (`#username`, `#access-token`, "Open Web SSH Terminal", "Live Event Telemetry", "CONNECTED", "Sign out").
+
+## Dashboard redesign: "three rooms" (2026-12-04)
+
+The defender board is one app with one design system and a light and a dark theme. The same six views work in both themes, grouped by what the defender is doing:
+
+| Group | View (tab) | Job | Dominant element |
+|---|---|---|---|
+| Watch | **Live Feed** | the live wall | trap-layout strip (headline "attacker time wasted" + schematic) over the event stream |
+| Investigate | **Investigation** | understand one attacker | attack-path graph (SVG) of the route through the fake world |
+| Investigate | **Dossier & Actions**, **Session Replay** | profile, defender actions, timeline scrubber | unchanged content |
+| Report | **Case File** | evidence report | paper document with verdict stamp, redaction bars, print/JSON export |
+| Defend | **Vaccination & Metrics** | rules and impact numbers | unchanged content |
+
+- **Shell:** header, session rack (left), canary banner (one slim line), one-line focus bar (hidden on Investigation and Case File, which carry the same facts), grouped tab strip (kept on one line at 1440 px). Deep links: `#view=<feed|investigation|dossier|replay|case|vaccines>&s=<session id>`; the hash follows the current view.
+- **Theme:** System / Light / Dark switch (`bt-theme`). Tokens in `src/dashboard/theme.css`; light amber text is `136 80 0` so amber text and tinted chips pass AA. Case-file paper tokens `paper*`, `stamp`; printing always uses the light paper values.
+- **Font:** Bitcount Single everywhere; headings fall back to it until the Modern Cyber Tech file is added.
+- **Honesty rules in the UI:** the trap layout is a schematic (no map, no geography); the case file narrative is generated from recorded data only, secrets are redacted (fixed-width bars, also in the JSON export), and the bot/human label is called a heuristic.
+- **Preview without Docker:** `tools/ui_mock/` has a fake API server, a dependency-free Chrome driver and `verify_ui.mjs` (107 checks: every view x both themes x three widths, test locators, theme switch, hash routing, print media, contrast audit, hostile data and failure handling).

@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { Check, Copy, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
 
 const STATUS_META = {
-  PENDING: { label: 'Pending approval', cls: 'bg-sig-amber text-strip-ink' },
-  APPLIED: { label: 'Applied in Nginx', cls: 'bg-sig-ok text-strip-ink' },
-  FAILED: { label: 'Validation failed', cls: 'bg-sig-bot text-strip-ink' },
+  PENDING: { label: 'Pending approval', cls: 'bg-fill-amber text-strip-ink' },
+  APPLIED: { label: 'Applied in Nginx', cls: 'bg-fill-ok text-strip-ink' },
+  FAILED: { label: 'Validation failed', cls: 'bg-fill-bot text-strip-ink' },
   ROLLED_BACK: { label: 'Rolled back', cls: 'bg-deck-600 text-cloud-2' },
 };
 
@@ -84,9 +84,9 @@ export default function VaccinePanel({
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-boardc text-2xl font-semibold text-white">Auto-Vaccination Rules</h3>
+          <h3 className="font-boardc text-2xl font-semibold text-hi">Auto-Vaccination Rules</h3>
           <p className="text-[15px] text-cloud-2">
-            Detected attack techniques are drafted as escaped Nginx rules. Nothing blocks until you approve and <code className="font-mono text-[13.5px] text-cloud">nginx -t</code> passes.
+            Detected attack techniques are drafted as escaped Nginx rules. Nothing blocks until you approve and <code className="font-board text-[13.5px] text-cloud">nginx -t</code> passes.
           </p>
         </div>
         {onRefresh && (
@@ -115,7 +115,7 @@ export default function VaccinePanel({
 
       {visibleRules.length === 0 ? (
         <div className="flex flex-1 flex-col items-start justify-center rounded border border-deck-600 bg-deck-900/60 p-8">
-          <p className="font-boardc text-2xl font-semibold text-white">No vaccination rules drafted yet.</p>
+          <p className="font-boardc text-2xl font-semibold text-hi">No vaccination rules drafted yet.</p>
           <p className="mt-2 max-w-xl text-[16px] leading-relaxed text-cloud-2">
             When an attacker sends SQL injection, XSS, path traversal, reverse-shell, or command-injection payloads, BearTrap extracts a safe signature and queues it here for one-click approval.
           </p>
@@ -132,15 +132,15 @@ export default function VaccinePanel({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-boardc text-lg font-bold text-white">#{rule.id}</span>
-                    <span className="rounded-sm bg-deck-700 px-2 py-0.5 font-mono text-[13.5px] font-semibold text-sig-amber">
+                    <span className="font-boardc text-lg font-bold text-hi">#{rule.id}</span>
+                    <span className="rounded-sm bg-deck-700 px-2 py-0.5 font-board text-[13.5px] font-semibold text-sig-amber">
                       {rule.attack}
                     </span>
                     <span className={`rounded-sm px-2 py-0.5 text-[13px] font-bold ${st.cls}`}>
                       {st.label}
                     </span>
                     {rule.session_id && (
-                      <span className="font-mono text-[13px] text-cloud-3">
+                      <span className="font-board text-[13px] text-cloud-3">
                         session {rule.session_id.slice(0, 8)}
                       </span>
                     )}
@@ -162,7 +162,7 @@ export default function VaccinePanel({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleApprove(rule.id)}
-                        className="inline-flex items-center gap-1.5 rounded bg-sig-amber px-3.5 py-1.5 text-[14.5px] font-bold text-strip-ink transition-colors hover:bg-[#ffc762] disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded bg-fill-amber px-3.5 py-1.5 text-[14.5px] font-bold text-strip-ink transition-colors hover:brightness-110 disabled:opacity-50"
                       >
                         {rule.status === 'FAILED' ? (
                           <ShieldAlert className="h-4 w-4" aria-hidden="true" />
@@ -178,13 +178,13 @@ export default function VaccinePanel({
                 <div className="mt-3 space-y-2">
                   <div>
                     <p className="text-[13px] font-medium uppercase tracking-wide text-cloud-3">Nginx gateway rule</p>
-                    <pre className="mt-1 overflow-x-auto rounded-sm bg-deck-800 px-3 py-2 font-mono text-[13.5px] text-cloud">
+                    <pre className="mt-1 overflow-x-auto rounded-sm bg-deck-800 px-3 py-2 font-board text-[13.5px] text-cloud">
                       {rule.nginx_rule}
                     </pre>
                   </div>
                   {rule.iptables_rule && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-deck-800 px-3 py-2">
-                      <code className="min-w-0 break-all font-mono text-[13px] text-cloud-2">{rule.iptables_rule}</code>
+                      <code className="min-w-0 break-all font-board text-[13px] text-cloud-2">{rule.iptables_rule}</code>
                       <button
                         type="button"
                         onClick={() => copyIptables(rule)}
@@ -218,7 +218,7 @@ function MetricTile({ label, value, sub }) {
   return (
     <div className="rounded border border-deck-600 bg-deck-900/80 px-3.5 py-2.5">
       <p className="text-[13px] text-cloud-3">{label}</p>
-      <p className="font-boardc text-2xl font-bold leading-tight text-white">{value}</p>
+      <p className="font-boardc text-2xl font-bold leading-tight text-hi">{value}</p>
       {sub && <p className="mt-0.5 text-[13px] text-cloud-2">{sub}</p>}
     </div>
   );

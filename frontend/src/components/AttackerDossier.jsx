@@ -4,9 +4,9 @@ import { Ban, FilePlus2, OctagonX, Shield, UserCheck } from 'lucide-react';
 const FETCH_OPTS = { credentials: 'same-origin' };
 
 const VERDICT_STYLE = {
-  MALICIOUS: 'bg-sig-bot text-strip-ink',
-  SUSPICIOUS: 'bg-sig-amber text-strip-ink',
-  BENIGN: 'bg-sig-ok text-strip-ink',
+  MALICIOUS: 'bg-fill-bot text-strip-ink',
+  SUSPICIOUS: 'bg-fill-amber text-strip-ink',
+  BENIGN: 'bg-fill-ok text-strip-ink',
 };
 
 /**
@@ -153,19 +153,19 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
               {verdict}
             </span>
           </div>
-          <p className="mt-2 font-boardc text-2xl font-bold text-white">
+          <p className="mt-2 font-boardc text-2xl font-bold text-hi">
             {profile.actor === 'AUTOMATED_BOT'
               ? 'Automated Bot'
               : profile.actor === 'HUMAN_OPERATOR'
                 ? 'Human Operator'
                 : 'Unclassified'}
-            <span className="ml-2 font-mono text-base font-semibold text-sig-amber">{profile.confidence ?? 0}%</span>
+            <span className="ml-2 font-board text-base font-semibold text-sig-amber">{profile.confidence ?? 0}%</span>
           </p>
           <p className="mt-1 text-[14.5px] text-cloud-2">
             {profile.reason || (loading ? 'Loading profile…' : 'Heuristic classifier')}
           </p>
           {profile.median_gap_ms != null && (
-            <p className="mt-2 font-mono text-[13px] text-cloud-3">
+            <p className="mt-2 font-board text-[13px] text-cloud-3">
               Median gap: {profile.median_gap_ms} ms · Typos: {profile.typos ?? 0}
             </p>
           )}
@@ -176,15 +176,15 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
           <dl className="mt-2 space-y-1.5 text-[14.5px]">
             <div className="flex justify-between gap-3">
               <dt className="text-cloud-3">IP / Surface</dt>
-              <dd className="font-mono text-white">{liveSession.ip} · {liveSession.surface}</dd>
+              <dd className="font-board text-hi">{liveSession.ip} · {liveSession.surface}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-cloud-3">World persistence</dt>
-              <dd className="text-white">Visit #{world.visits} · {world.custom_files} modified files</dd>
+              <dd className="text-hi">Visit #{world.visits} · {world.custom_files} modified files</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-cloud-3">Status</dt>
-              <dd className="font-semibold text-white">
+              <dd className="font-semibold text-hi">
                 {liveSession.blocked
                   ? 'Blocked'
                   : liveSession.end_reason
@@ -194,7 +194,7 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
             </div>
           </dl>
           {liveSession.user_agent && (
-            <p className="mt-2 truncate font-mono text-[12.5px] text-cloud-3" title={liveSession.user_agent}>
+            <p className="mt-2 truncate font-board text-[12.5px] text-cloud-3" title={liveSession.user_agent}>
               UA: {liveSession.user_agent}
             </p>
           )}
@@ -212,7 +212,7 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
                 value={bcKind}
                 onChange={(e) => setBcKind(e.target.value)}
                 aria-label="Breadcrumb type"
-                className="rounded border border-deck-500 bg-deck-800 px-2.5 py-1.5 text-[14px] text-white"
+                className="rounded border border-deck-500 bg-deck-800 px-2.5 py-1.5 text-[14px] text-hi"
               >
                 <option value="credential">Credential canary</option>
                 <option value="file">URL canary note</option>
@@ -223,14 +223,14 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
                 value={bcPath}
                 onChange={(e) => setBcPath(e.target.value)}
                 placeholder="Optional path (e.g. /home/admin/keys.env)"
-                className="min-w-0 flex-1 rounded border border-deck-500 bg-deck-800 px-2.5 py-1.5 font-mono text-[13px] text-white placeholder:text-cloud-3"
+                className="min-w-0 flex-1 rounded border border-deck-500 bg-deck-800 px-2.5 py-1.5 font-board text-[13px] text-hi placeholder:text-cloud-3"
               />
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded bg-sig-amber px-3 py-1.5 text-[14px] font-bold text-strip-ink transition-colors hover:bg-[#ffc762] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-fill-amber px-3 py-1.5 text-[14px] font-bold text-strip-ink transition-colors hover:brightness-110 disabled:opacity-50"
               >
                 <FilePlus2 className="h-4 w-4" aria-hidden="true" />
                 Drop breadcrumb
@@ -261,7 +261,7 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
       {/* MITRE ATT&CK techniques & Canaries */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="rounded border border-deck-600 bg-deck-900/80 p-4">
-          <h4 className="font-boardc text-xl font-semibold text-white">MITRE ATT&amp;CK Mapping</h4>
+          <h4 className="font-boardc text-xl font-semibold text-hi">MITRE ATT&amp;CK Mapping</h4>
           {mitre.length === 0 ? (
             <p className="mt-2 text-[15px] text-cloud-3">No MITRE techniques recorded for this session yet.</p>
           ) : (
@@ -269,12 +269,12 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
               {mitre.map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-3 rounded-sm bg-deck-800 px-3 py-2">
                   <div className="min-w-0">
-                    <span className="mr-2 rounded-sm bg-deck-700 px-1.5 py-0.5 font-mono text-[13px] font-semibold text-sig-amber">
+                    <span className="mr-2 rounded-sm bg-deck-700 px-1.5 py-0.5 font-board text-[13px] font-semibold text-sig-amber">
                       {t.id}
                     </span>
-                    <span className="text-[15px] text-white">{t.name}</span>
+                    <span className="text-[15px] text-hi">{t.name}</span>
                   </div>
-                  <span className="shrink-0 font-mono text-[13.5px] text-cloud-2">×{t.count}</span>
+                  <span className="shrink-0 font-board text-[13.5px] text-cloud-2">×{t.count}</span>
                 </li>
               ))}
             </ul>
@@ -282,7 +282,7 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
         </div>
 
         <div className="rounded border border-deck-600 bg-deck-900/80 p-4">
-          <h4 className="font-boardc text-xl font-semibold text-white">Canary Traps</h4>
+          <h4 className="font-boardc text-xl font-semibold text-hi">Canary Traps</h4>
           {canaries.length === 0 ? (
             <p className="mt-2 text-[15px] text-cloud-3">No per-session file/URL canaries downloaded or tripped yet.</p>
           ) : (
@@ -291,10 +291,10 @@ export default function AttackerDossier({ session, onUnauthorized, onActionCompl
                 <li key={c.id} className="flex items-center justify-between gap-3 rounded-sm bg-deck-800 px-3 py-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className={`rounded-sm px-1.5 py-0.5 text-[12.5px] font-bold ${c.triggered ? 'bg-sig-bot text-strip-ink' : 'bg-deck-700 text-cloud-2'}`}>
+                      <span className={`rounded-sm px-1.5 py-0.5 text-[12.5px] font-bold ${c.triggered ? 'bg-fill-bot text-strip-ink' : 'bg-deck-700 text-cloud-2'}`}>
                         {c.kind}
                       </span>
-                      <span className="truncate font-mono text-[13.5px] text-white">{c.placement || c.filename}</span>
+                      <span className="truncate font-board text-[13.5px] text-hi">{c.placement || c.filename}</span>
                     </div>
                     {c.triggered && (
                       <p className="mt-0.5 text-[13px] text-sig-bot">

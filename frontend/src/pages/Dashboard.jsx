@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Check, FileSearch, History, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Activity, Check, FileSearch, FileText, History, LogOut, Network, RefreshCw, ShieldAlert } from 'lucide-react';
 import LiveFeed from '@/components/LiveFeed.jsx';
 import SessionStrip from '@/components/SessionStrip.jsx';
 import DescentTrack from '@/components/DescentTrack.jsx';
@@ -7,7 +7,12 @@ import CanaryAlert from '@/components/CanaryAlert.jsx';
 import AttackerDossier from '@/components/AttackerDossier.jsx';
 import SessionReplay from '@/components/SessionReplay.jsx';
 import VaccinePanel from '@/components/VaccinePanel.jsx';
+import InvestigationView from '@/components/InvestigationView.jsx';
+import CaseFile from '@/components/CaseFile.jsx';
+import TrapLayout from '@/components/TrapLayout.jsx';
+import ViewBoundary from '@/components/ViewBoundary.jsx';
 import { TrapMark } from '@/components/TrapMark.jsx';
+import ThemeSwitch from '@/components/ThemeSwitch.jsx';
 
 const MAX_EVENTS = 400;
 const MAX_SEEN_IDS = 5000;
@@ -25,6 +30,21 @@ function formatRelativeTime(iso) {
   const hrs = Math.floor(min / 60);
   if (hrs < 24) return `${hrs}h ago`;
   return `${Math.floor(hrs / 24)}d ago`;
+}
+
+// Deep links: #view=<tab>&s=<session id>. Lets a screen be shared or reloaded exactly as it was.
+const TAB_IDS = ['feed', 'investigation', 'dossier', 'replay', 'case', 'vaccines'];
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readHash() {
+  try {
+    const p = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const view = p.get('view');
+    const s = p.get('s');
+    return { tab: TAB_IDS.includes(view) ? view : null, sid: s && SESSION_ID_RE.test(s) ? s : null };
+  } catch {
+    return { tab: null, sid: null };
+  }
 }
 
 function normalizeSessionsPayload(data) {
@@ -48,19 +68,34 @@ function sortSessionsDesc(list) {
   return sorted.slice(0, MAX_SESSIONS);
 }
 
+const VIEW_GROUPS = [
+  { label: 'Watch', tabs: [{ id: 'feed', label: 'Live Feed', icon: Activity }] },
+  {
+    label: 'Investigate',
+    tabs: [
+      { id: 'investigation', label: 'Investigation', icon: Network },
+      { id: 'dossier', label: 'Dossier & Actions', icon: FileSearch },
+      { id: 'replay', label: 'Session Replay', icon: History },
+    ],
+  },
+  { label: 'Report', tabs: [{ id: 'case', label: 'Case File', icon: FileText }] },
+  { label: 'Defend', tabs: [{ id: 'vaccines', label: 'Vaccination & Metrics', icon: ShieldAlert }] },
+];
+
 export default function Dashboard({ onUnauthorized, onSignOut }) {
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState(false);
   const [sessions, setSessions] = useState([]);
   const [events, setEvents] = useState([]);
-  const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [selectedSessionId, setSelectedSessionId] = useState(() => readHash().sid);
   const [wsState, setWsState] = useState('RECONNECTING'); // LIVE | RECONNECTING
   const [highlightedIds, setHighlightedIds] = useState(() => new Set());
   const [, setClockTick] = useState(0);
   const [milestones, setMilestones] = useState({}); // session id -> [{kind, detail, points}]
   const [acked, setAcked] = useState({}); // session id -> event count already acknowledged
   const [loaded, setLoaded] = useState(false);
-  const [activeTab, setActiveTab] = useState('feed'); // feed | dossier | replay | vaccines
+  const [hashTick, setHashTick] = useState(0);
+  const [activeTab, setActiveTab] = useState(() => readHash().tab || 'feed'); // feed | investigation | dossier | replay | case | vaccines
   const [rules, setRules] = useState([]);
   const [metrics, setMetrics] = useState(null);
   const [canaryAlerts, setCanaryAlerts] = useState([]);
@@ -532,6 +567,27 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
     };
   }, [fetchInitialState, markHighlighted, handleUnauthorized, trackSeenId]);
 
+  // Keep the address bar in step with the view (replaceState: no history spam) and follow manual hash edits.
+  useEffect(() => {
+    try {
+      const next = `#view=${activeTab}${selectedSessionId ? `&s=${selectedSessionId}` : ''}`;
+      if (window.location.hash !== next) window.history.replaceState(null, '', next);
+    } catch {
+      // address bar not writable (sandboxed frame): the dashboard still works
+    }
+  }, [activeTab, selectedSessionId, hashTick]);
+
+  useEffect(() => {
+    const onHash = () => {
+      const { tab, sid } = readHash();
+      if (tab) setActiveTab(tab);
+      setSelectedSessionId(sid);
+      setHashTick((n) => n + 1); // an invalid hash is rewritten to the view actually shown
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   const sessionsById = useMemo(() => {
     const map = {};
     for (const s of sessions) {
@@ -544,6 +600,22 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
     if (!selectedSessionId) return events;
     return events.filter((ev) => ev.session_id === selectedSessionId);
   }, [events, selectedSessionId]);
+
+  // A deep link to a session that is not in the list (old, deleted, mistyped) falls back to "all sessions" instead of
+  // showing another attacker under the wrong id.
+  useEffect(() => {
+    if (loaded && selectedSessionId && sessions.length > 0 && !sessionsById[selectedSessionId]) setSelectedSessionId(null);
+  }, [loaded, selectedSessionId, sessions, sessionsById]);
+
+  // Keep the active tab visible when the tab strip has to scroll (narrow windows, deep links).
+  useEffect(() => {
+    try {
+      const el = document.querySelector('nav[aria-label="Defender views"] [aria-current="page"]');
+      if (el && el.scrollIntoView) el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    } catch {
+      // purely cosmetic
+    }
+  }, [activeTab]);
 
   const handleToggleSession = useCallback((sessionId) => {
     setSelectedSessionId((prev) => (prev === sessionId ? null : sessionId));
@@ -631,40 +703,52 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-deck-900 font-board text-cloud">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-deck-600 bg-deck-800 px-5 py-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-b border-deck-600 bg-deck-800 px-4 py-2 sm:px-5 sm:py-3">
         <div className="flex items-center gap-3.5">
           <TrapMark className="h-10 w-10" />
           <div className="leading-tight">
-            <p className="font-boardc text-[22px] font-semibold tracking-tight text-white">BearTrap Watch</p>
-            <p className="text-sm text-cloud-2">Live attacker activity</p>
+            <p className="font-boardc text-[22px] font-semibold tracking-tight text-hi">BearTrap Watch</p>
+            <p className="hidden text-sm text-cloud-2 sm:block">Live attacker activity</p>
           </div>
           <span
             className={`ml-1 inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-bold ${
               wsState === 'LIVE' ? 'bg-sig-ok/15 text-sig-ok' : 'bg-sig-amber/15 text-sig-amber'
             }`}
           >
-            <span className={`h-2 w-2 rounded-full ${wsState === 'LIVE' ? 'animate-pulse bg-sig-ok' : 'bg-sig-amber'}`} aria-hidden="true" />
+            <span className={`h-2 w-2 rounded-full ${wsState === 'LIVE' ? 'animate-pulse bg-fill-ok' : 'bg-fill-amber'}`} aria-hidden="true" />
             {wsState}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <Light ok={engineOk} warn={!engineOk && !healthError} label="Engine" value={healthError ? 'offline' : health?.status || '…'} />
-          <Light ok={dbOk} label="Database" value={dbOk ? 'ok' : 'error'} />
-          <Light
-            ok={ghostOk}
-            warn={!ghostOk}
-            label="Ghost admin"
-            value={ghostOk ? (health?.ghost?.age_s != null ? `ok, ${health.ghost.age_s}s ago` : 'ok') : health?.ghost?.error || 'waiting'}
-          />
-          {aiName && <Light ok label="AI" value={aiName} />}
+          <span className="md:hidden">
+            <Light
+              ok={engineOk && dbOk && ghostOk}
+              warn={!healthError && !(engineOk && dbOk && ghostOk)}
+              label="Systems"
+              value={healthError ? 'offline' : engineOk && dbOk && ghostOk ? 'all ok' : 'check'}
+            />
+          </span>
+          <div className="hidden flex-wrap items-center gap-x-6 gap-y-2 md:flex">
+            <Light ok={engineOk} warn={!engineOk && !healthError} label="Engine" value={healthError ? 'offline' : health?.status || '…'} />
+            <Light ok={dbOk} label="Database" value={dbOk ? 'ok' : 'error'} />
+            <Light
+              ok={ghostOk}
+              warn={!ghostOk}
+              label="Ghost admin"
+              value={ghostOk ? (health?.ghost?.age_s != null ? `ok, ${health.ghost.age_s}s ago` : 'ok') : health?.ghost?.error || 'waiting'}
+            />
+            {aiName && <Light ok label="AI" value={aiName} />}
+          </div>
 
           <span className="hidden h-6 w-px bg-deck-600 md:block" aria-hidden="true" />
 
           <div className="flex items-baseline gap-5 text-[15px]">
-            <span><span className="font-boardc text-xl font-semibold text-white">{sessions.length}</span> <span className="text-cloud-2">sessions</span></span>
-            <span><span className="font-boardc text-xl font-semibold text-white">{eventCount}</span> <span className="text-cloud-2">events</span></span>
+            <span><span className="font-boardc text-xl font-semibold text-hi">{sessions.length}</span> <span className="text-cloud-2">sessions</span></span>
+            <span><span className="font-boardc text-xl font-semibold text-hi">{eventCount}</span> <span className="text-cloud-2">events</span></span>
           </div>
+
+          <ThemeSwitch />
 
           <button
             type="button"
@@ -674,7 +758,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
             }}
             title="Refresh"
             aria-label="Refresh telemetry"
-            className="rounded border border-deck-500 p-2 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-white"
+            className="rounded border border-deck-500 p-2 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-hi"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -691,16 +775,16 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
 
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* The rack: one flight strip per attacker */}
-        <aside className="flex max-h-80 w-full shrink-0 flex-col border-b border-deck-600 bg-deck-900 lg:max-h-none lg:w-[26rem] lg:border-b-0 lg:border-r">
+        <aside className="flex max-h-44 w-full shrink-0 flex-col border-b border-deck-600 bg-deck-900 sm:max-h-60 lg:max-h-none lg:w-[26rem] lg:border-b-0 lg:border-r">
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-deck-600 px-5 py-3">
-            <h2 className="font-boardc text-xl font-semibold text-white">
+            <h2 className="font-boardc text-xl font-semibold text-hi">
               Active Sessions <span className="ml-1 text-[15px] font-medium text-cloud-2">{sessions.length}</span>
             </h2>
             {cockedCount > 0 ? (
               <button
                 type="button"
                 onClick={acknowledgeAll}
-                className="inline-flex items-center gap-1.5 rounded bg-sig-amber px-2.5 py-1 text-sm font-bold text-strip-ink transition-colors hover:bg-[#ffc762]"
+                className="inline-flex items-center gap-1.5 rounded bg-fill-amber px-2.5 py-1 text-sm font-bold text-strip-ink transition-colors hover:brightness-110"
               >
                 <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
                 Acknowledge {cockedCount}
@@ -722,7 +806,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             {sessions.length === 0 ? (
               <div className="px-5 py-10">
-                <p className="font-boardc text-2xl font-semibold text-white">No attackers yet.</p>
+                <p className="font-boardc text-2xl font-semibold text-hi">No attackers yet.</p>
                 <p className="mt-2 text-[17px] leading-relaxed text-cloud-2">
                   Each visitor gets a strip here. It slides out of line when something new happens, and its gauge fills as they dig deeper.
                 </p>
@@ -754,17 +838,17 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
             onDismiss={dismissCanaryAlert}
           />
 
-          {focus && (
-            <section aria-label="Attacker in focus" className="shrink-0 border-b border-deck-600 bg-deck-900 px-5 py-4">
-              <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-                <div className="min-w-0">
-                  <p className="text-[15px] text-cloud-2">{selectedSessionId ? 'Watching' : 'Most recent attacker'}</p>
-                  <p className="font-boardc text-[34px] font-semibold leading-tight text-white">{focus.ip}</p>
-                  <p className="mt-0.5 text-[15px] text-cloud-2">
+          {focus && activeTab !== 'investigation' && activeTab !== 'case' && (
+            <section aria-label="Attacker in focus" className="shrink-0 border-b border-deck-600 bg-deck-900 px-5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
+                  <p className="text-[14px] text-cloud-3">{selectedSessionId ? 'Watching' : 'Most recent'}</p>
+                  <p className="font-boardc text-[24px] font-semibold leading-tight text-hi">{focus.ip}</p>
+                  <p className="text-[15px] text-cloud-2">
                     {focusActor}, {focus.surface === 'TERMINAL' ? 'in the terminal' : 'on the portal'}, depth{' '}
                     <span className="font-semibold text-sig-amber">{focus.depth ?? 0}</span>
                     {focus.visits > 1 && <span className="text-sig-amber">, returning visitor (visit {focus.visits})</span>}
-                    {focus.blocked && <span className="ml-2 rounded-sm bg-sig-bot px-1.5 py-px text-[12.5px] font-bold text-strip-ink">BLOCKED</span>}
+                    {focus.blocked && <span className="ml-2 rounded-sm bg-fill-bot px-1.5 py-px text-[12.5px] font-bold text-strip-ink">BLOCKED</span>}
                     {!focus.blocked && focus.end_reason && (
                       <span className="ml-2 rounded-sm bg-deck-700 px-1.5 py-px text-[12.5px] font-semibold text-cloud-2">
                         Ended: {focus.end_reason}
@@ -776,59 +860,69 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                   <button
                     type="button"
                     onClick={() => setSelectedSessionId(focus.id)}
-                    className="inline-flex items-center gap-2 rounded bg-sig-amber px-3.5 py-2 text-[15px] font-bold text-strip-ink transition-colors hover:bg-[#ffc762]"
+                    className="inline-flex items-center gap-2 rounded bg-fill-amber px-3 py-1 text-[14px] font-bold text-strip-ink transition-colors hover:brightness-110"
                   >
                     <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
                     Acknowledge new activity
                   </button>
                 )}
               </div>
-              <div className="mt-4">
-                <DescentTrack milestones={milestones[focus.id] || []} />
+              <div className="mt-1.5">
+                <DescentTrack milestones={milestones[focus.id] || []} compact />
               </div>
             </section>
           )}
 
-          {/* Workspace tab strip */}
-          <nav aria-label="Defender views" className="flex shrink-0 flex-wrap items-center gap-1 border-b border-deck-600 bg-deck-900 px-5 py-2">
-            {[
-              { id: 'feed', label: 'Live Feed', icon: Activity },
-              { id: 'dossier', label: 'Dossier & Actions', icon: FileSearch },
-              { id: 'replay', label: 'Session Replay', icon: History },
-              { id: 'vaccines', label: 'Vaccination & Metrics', icon: ShieldAlert, badge: pendingRulesCount },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 rounded px-3 py-1.5 text-[15px] font-medium transition-colors ${
-                    active ? 'bg-deck-700 text-white ring-1 ring-deck-500' : 'text-cloud-2 hover:bg-deck-800 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span>{tab.label}</span>
-                  {tab.badge > 0 && (
-                    <span className="rounded-sm bg-sig-amber px-1.5 py-px text-[12.5px] font-bold text-strip-ink">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          {/* Workspace views, grouped by what you are doing: watch, investigate, report, defend */}
+          <nav aria-label="Defender views" className="flex shrink-0 flex-nowrap items-center gap-x-1 overflow-x-auto border-b border-deck-600 bg-deck-900 px-3 py-2">
+            {VIEW_GROUPS.map((group, gi) => (
+              <div key={group.label} role="group" aria-label={group.label} className="flex shrink-0 items-center gap-0.5">
+                {gi > 0 && <span className="mx-1 hidden h-5 w-px bg-deck-600 sm:block" aria-hidden="true" />}
+                <span className="mr-1 hidden text-[12.5px] uppercase tracking-wider text-cloud-3 min-[1700px]:inline">{group.label}</span>
+                {group.tabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  const badge = tab.id === 'vaccines' ? pendingRulesCount : 0;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-1.5 py-1.5 text-[14px] font-medium transition-colors ${
+                        active ? 'bg-deck-700 text-hi ring-1 ring-deck-500' : 'text-cloud-2 hover:bg-deck-800 hover:text-hi'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      <span>{tab.label}</span>
+                      {badge > 0 && (
+                        <span className="rounded-sm bg-fill-amber px-1.5 py-px text-[12.5px] font-bold text-strip-ink">
+                          {badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
+          <ViewBoundary resetKey={`${activeTab}:${focus?.id || ''}`}>
           {activeTab === 'feed' && (
-            <LiveFeed
-              events={visibleEvents}
-              sessionsById={sessionsById}
-              selectedSessionId={selectedSessionId}
-              highlightedIds={highlightedIds}
-              onClearFilter={() => setSelectedSessionId(null)}
-              onSelectSession={(sid) => setSelectedSessionId(sid)}
-            />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <TrapLayout sessions={sessions} metrics={metrics} milestones={milestones} />
+              <LiveFeed
+                events={visibleEvents}
+                sessionsById={sessionsById}
+                selectedSessionId={selectedSessionId}
+                highlightedIds={highlightedIds}
+                onClearFilter={() => setSelectedSessionId(null)}
+                onSelectSession={(sid) => setSelectedSessionId(sid)}
+              />
+            </div>
+          )}
+          {activeTab === 'investigation' && (
+            <InvestigationView session={focus} onOpenTab={setActiveTab} onUnauthorized={handleUnauthorized} />
           )}
           {activeTab === 'dossier' && (
             <AttackerDossier
@@ -840,6 +934,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
           {activeTab === 'replay' && (
             <SessionReplay session={focus} onUnauthorized={handleUnauthorized} />
           )}
+          {activeTab === 'case' && <CaseFile session={focus} onUnauthorized={handleUnauthorized} />}
           {activeTab === 'vaccines' && (
             <VaccinePanel
               rules={rules}
@@ -850,6 +945,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
               onRefresh={fetchInitialState}
             />
           )}
+          </ViewBoundary>
         </div>
       </main>
     </div>
@@ -859,7 +955,7 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
 function Light({ ok, warn, label, value }) {
   return (
     <span className="inline-flex items-center gap-2 text-[15px]">
-      <span className={`h-2.5 w-2.5 rounded-full ${ok ? 'bg-sig-ok' : warn ? 'bg-sig-amber' : 'bg-sig-bot'}`} aria-hidden="true" />
+      <span className={`h-2.5 w-2.5 rounded-full ${ok ? 'bg-fill-ok' : warn ? 'bg-fill-amber' : 'bg-fill-bot'}`} aria-hidden="true" />
       <span className="text-cloud-3">{label}</span>
       <span className={`font-medium ${ok ? 'text-cloud' : warn ? 'text-sig-amber' : 'text-sig-bot'}`}>{value}</span>
     </span>

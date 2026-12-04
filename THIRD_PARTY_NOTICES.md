@@ -58,3 +58,10 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
 OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
+
+## Fonts (defender dashboard)
+
+| Font | Source | Licence | Status |
+|---|---|---|---|
+| Bitcount Single (variable) | Google Fonts, bundled via npm `@fontsource-variable/bitcount-single` 5.3.0 | SIL Open Font License 1.1 | In use (main dashboard font); self-hosted, no third-party request |
+| Modern Cyber Tech | https://www.fontspace.com/modern-cyber-tech-font-f161262 | Freeware, Non-Commercial (check the licence file in the download for web-embedding terms) | Planned for dashboard headings; file not yet added (`frontend/src/fonts/`). Add to the PPT References slide |

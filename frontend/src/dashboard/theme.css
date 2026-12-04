@@ -1,0 +1,65 @@
+/*
+ * BearTrap Watch theme tokens (dashboard only; the portal has its own look and no theme switch).
+ * Values are space-separated RGB so Tailwind can add opacity (bg-sig-amber/15).
+ * The dark values are the original board colours. Light values were checked for WCAG AA text contrast
+ * (text on ground/panel/inset >= 4.5:1; the amber text colour is darker in light so it stays readable on white).
+ * The theme is chosen by <html data-theme="light|dark">, set before first paint (index.html) and by theme.js.
+ */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --deck-900: 17 25 37;
+  --deck-800: 23 33 49;
+  --deck-700: 31 43 62;
+  --deck-600: 44 59 82;
+  --deck-500: 61 79 106;
+  --cloud: 238 243 249;
+  --cloud-2: 180 193 209;
+  --cloud-3: 139 155 176;
+  --hi: 255 255 255;
+  --strip: 232 237 243;
+  --strip-2: 213 221 232;
+  --strip-hover: 255 255 255;
+  --strip-edge: 232 237 243;
+  --sig-amber: 255 185 56;
+  --sig-bot: 255 106 77;
+  --sig-human: 92 178 255;
+  --sig-ok: 79 214 156;
+  --sig-ai: 185 162 255;
+  /* case file: warm charcoal paper in dark */
+  --paper: 33 30 26;
+  --paper-2: 42 38 33;
+  --paper-ink: 236 230 216;
+  --paper-ink2: 178 170 154;
+  --paper-edge: 70 64 56;
+  --stamp: 255 122 103;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --deck-900: 244 246 248;
+  --deck-800: 255 255 255;
+  --deck-700: 238 241 245;
+  --deck-600: 221 227 234;
+  --deck-500: 195 204 216;
+  --cloud: 20 28 40;
+  --cloud-2: 63 78 99;
+  --cloud-3: 86 100 120;
+  --hi: 11 18 32;
+  --strip: 255 255 255;
+  --strip-2: 230 235 242;
+  --strip-hover: 240 244 249;
+  --strip-edge: 213 221 232;
+  --sig-amber: 136 80 0;
+  --sig-bot: 194 51 30;
+  --sig-human: 26 98 179;
+  --sig-ok: 17 122 82;
+  --sig-ai: 98 70 201;
+  /* case file: warm paper in light (printing always uses these values) */
+  --paper: 243 239 230;
+  --paper-2: 233 227 214;
+  --paper-ink: 27 31 36;
+  --paper-ink2: 84 82 76;
+  --paper-edge: 206 198 182;
+  --stamp: 179 38 30;
+}

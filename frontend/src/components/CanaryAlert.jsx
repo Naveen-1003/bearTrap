@@ -14,40 +14,28 @@ export default function CanaryAlert({ alerts = [], onFocusSession, onDismiss }) 
   const hitCount = canary.hit_count || 1;
   const sessionId = latest.session_id || canary.session_id;
 
+  const ua = latest.user_agent || canary.hit_ua;
+
   return (
     <section
       role="alert"
       aria-label="Critical canary alert"
-      className="shrink-0 border-b border-sig-bot/60 bg-sig-bot/15 px-5 py-3 text-cloud"
+      className="shrink-0 border-b border-sig-bot/60 bg-sig-bot/15 px-5 py-2 text-cloud"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded bg-sig-bot text-strip-ink">
-            <AlertTriangle className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <div className="flex min-w-0 flex-1 basis-[18rem] items-center gap-3">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-sig-bot" strokeWidth={2.5} aria-hidden="true" />
+          <span className="shrink-0 rounded-sm bg-fill-bot px-1.5 py-0.5 font-boardc text-[13px] font-bold uppercase tracking-wide text-strip-ink">
+            CRITICAL · {kind} CANARY
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-sm bg-sig-bot px-1.5 py-0.5 font-boardc text-[13px] font-bold uppercase tracking-wide text-strip-ink">
-                CRITICAL · {kind} CANARY
-              </span>
-              <span className="text-[16px] font-semibold text-white">
-                {latest.message || `${canary.filename || 'Bait'} triggered`}
-              </span>
-              {alerts.length > 1 && (
-                <span className="rounded bg-deck-900/70 px-2 py-0.5 text-[13px] font-medium text-cloud-2">
-                  +{alerts.length - 1} more
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 truncate text-[14px] text-cloud-2">
-              Placement <span className="font-mono text-white">{placement}</span> · Hit from{' '}
-              <span className="font-mono text-white">{hitIp}</span> · Hits{' '}
-              <span className="font-semibold text-white">{hitCount}</span>
-              {(latest.user_agent || canary.hit_ua) && (
-                <span className="ml-2 text-cloud-3">UA: {(latest.user_agent || canary.hit_ua).slice(0, 72)}</span>
-              )}
-            </p>
-          </div>
+          <p className="min-w-0 truncate text-[15px] text-cloud-2" title={`${placement} · ${hitIp}${ua ? ` · ${ua}` : ''}`}>
+            <span className="font-semibold text-hi">{latest.message || `${canary.filename || 'Bait'} triggered`}</span>
+            {' · '}Placement <span className="text-hi">{placement}</span> · From <span className="text-hi">{hitIp}</span> · Hits{' '}
+            <span className="font-semibold text-hi">{hitCount}</span>
+          </p>
+          {alerts.length > 1 && (
+            <span className="shrink-0 rounded bg-deck-900/70 px-2 py-0.5 text-[13px] font-medium text-cloud-2">+{alerts.length - 1} more</span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -55,7 +43,7 @@ export default function CanaryAlert({ alerts = [], onFocusSession, onDismiss }) 
             <button
               type="button"
               onClick={() => onFocusSession(sessionId)}
-              className="inline-flex items-center gap-1.5 rounded bg-sig-amber px-3 py-1.5 text-[14px] font-bold text-strip-ink transition-colors hover:bg-[#ffc762]"
+              className="inline-flex items-center gap-1.5 rounded bg-fill-amber px-3 py-1 text-[14px] font-bold text-strip-ink transition-colors hover:brightness-110"
             >
               <Crosshair className="h-4 w-4" aria-hidden="true" />
               Inspect session
@@ -66,7 +54,7 @@ export default function CanaryAlert({ alerts = [], onFocusSession, onDismiss }) 
               type="button"
               onClick={() => onDismiss(latest.alertId)}
               aria-label="Dismiss canary alert"
-              className="rounded border border-deck-500 p-1.5 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-white"
+              className="rounded border border-deck-500 p-1.5 text-cloud-2 transition-colors hover:border-cloud-3 hover:bg-deck-700 hover:text-hi"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -76,4 +64,3 @@ export default function CanaryAlert({ alerts = [], onFocusSession, onDismiss }) 
     </section>
   );
 }
-

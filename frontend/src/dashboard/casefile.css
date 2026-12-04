@@ -1,0 +1,149 @@
+/*
+ * Case File view: redaction bars, the stamp, and print layout.
+ * On screen the paper follows the active theme (tokens in theme.css). When printed, the case file is always the
+ * LIGHT paper, whatever theme is on screen, and nothing else on the page is shown.
+ */
+
+.cf-redact {
+  display: inline-block;
+  background: #0e0d0b;
+  color: #0e0d0b;
+  border-radius: 1px;
+  padding: 0 1px;
+  line-height: 1.1;
+  letter-spacing: 0;
+  user-select: none;
+  box-shadow: 0 0 0 1px rgb(var(--paper-ink2) / 0.9);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.cf-stamp {
+  display: inline-block;
+  transform: rotate(-4deg);
+  transform-origin: center;
+  border: 3px solid currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: 3px;
+  padding: 0.2rem 0.85rem;
+  letter-spacing: 0.16em;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.cf-page {
+  box-shadow: 0 1px 0 rgb(var(--paper-edge)), 0 0 0 1px rgb(var(--paper-edge));
+}
+
+.cf-rule-dotted {
+  border-bottom: 1px dotted rgb(var(--paper-edge));
+}
+
+@page {
+  size: A4;
+  margin: 14mm 12mm 16mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  /* Hide everything, then show the case file. */
+  body * {
+    visibility: hidden;
+  }
+  #case-file-root,
+  #case-file-root * {
+    visibility: visible;
+  }
+
+  /* Take the page shell out of the layout so it adds no blank pages, and lift every height/overflow limit. */
+  *:has(#case-file-root) {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+  *:has(#case-file-root) > *:not(:has(#case-file-root)):not(#case-file-root) {
+    display: none !important;
+  }
+
+  /* Always the light paper, regardless of the active theme. */
+  #case-file-root {
+    --paper: 255 255 255;
+    --paper-2: 233 227 214;
+    --paper-ink: 27 31 36;
+    --paper-ink2: 84 82 76;
+    --paper-edge: 206 198 182;
+    --stamp: 179 38 30;
+    --deck-700: 255 255 255;
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    color: rgb(27 31 36);
+    color-scheme: light;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #case-file-root * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #case-file-root .cf-wrap {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  #case-file-root .cf-page {
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    max-width: none !important;
+  }
+  #case-file-root .cf-noprint {
+    display: none !important;
+  }
+  #case-file-root .cf-scroll {
+    overflow: visible !important;
+  }
+  #case-file-root table {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+  #case-file-root tr,
+  #case-file-root li,
+  #case-file-root dt,
+  #case-file-root dd {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #case-file-root thead {
+    display: table-header-group;
+  }
+  #case-file-root h2,
+  #case-file-root h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  #case-file-root .cf-section-head {
+    break-after: avoid;
+  }
+  #case-file-root .cf-stamp,
+  #case-file-root .cf-redact {
+    visibility: visible;
+  }
+}

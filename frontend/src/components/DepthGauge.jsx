@@ -8,7 +8,7 @@ const CELLS = 10;
 export function DepthGauge({ depth = 0, onLight = false }) {
   const value = Math.max(0, Number(depth) || 0);
   const filled = Math.min(CELLS, Math.ceil((value / MAX_DEPTH) * CELLS));
-  const on = onLight ? 'bg-strip-ink' : 'bg-sig-amber';
+  const on = onLight ? 'bg-strip-ink' : 'bg-fill-amber';
   const off = onLight ? 'bg-strip-2' : 'bg-deck-600';
   return (
     <div

@@ -3,14 +3,14 @@ import { ChevronDown, ChevronRight, FilterX } from 'lucide-react';
 
 // Each kind has a coloured marker AND a word, so colour is never the only signal.
 const KIND = {
-  LOGIN_ATTEMPT: { dot: 'bg-sig-amber', label: 'Login attempt' },
+  LOGIN_ATTEMPT: { dot: 'bg-fill-amber', label: 'Login attempt' },
   HTTP_PROBE: { dot: 'bg-cloud-3', label: 'HTTP probe' },
-  SHELL_CMD: { dot: 'bg-sig-ok', label: 'Shell command' },
-  FILE_DOWNLOAD: { dot: 'bg-sig-ai', label: 'File download' },
-  PERSISTENCE: { dot: 'bg-sig-bot', label: 'Persistence' },
-  CRED_USE: { dot: 'bg-sig-bot', label: 'Credential reuse' },
-  CANARY_HIT: { dot: 'bg-sig-bot', label: 'Canary hit' },
-  DEFENDER_ACTION: { dot: 'bg-sig-ai', label: 'Defender action' },
+  SHELL_CMD: { dot: 'bg-fill-ok', label: 'Shell command' },
+  FILE_DOWNLOAD: { dot: 'bg-fill-ai', label: 'File download' },
+  PERSISTENCE: { dot: 'bg-fill-bot', label: 'Persistence' },
+  CRED_USE: { dot: 'bg-fill-bot', label: 'Credential reuse' },
+  CANARY_HIT: { dot: 'bg-fill-bot', label: 'Canary hit' },
+  DEFENDER_ACTION: { dot: 'bg-fill-ai', label: 'Defender action' },
 };
 
 const MILESTONE_NAME = {
@@ -53,7 +53,7 @@ function formatDelay(ms) {
 function Fact({ label, children }) {
   return (
     <span className="whitespace-nowrap text-cloud-3">
-      {label} <span className="font-mono text-[13.5px] text-cloud">{children}</span>
+      {label} <span className="font-board text-[13.5px] text-cloud">{children}</span>
     </span>
   );
 }
@@ -62,15 +62,15 @@ function MilestoneRow({ ev, isNew }) {
   const name = MILESTONE_NAME[ev.input] || ev.input;
   return (
     <article className={`flex items-center gap-4 border-b border-deck-600 bg-sig-amber/[0.12] px-5 py-3 ${isNew ? 'animate-sprung' : ''}`}>
-      <time className="w-[4.5rem] shrink-0 font-mono text-[13.5px] text-cloud-2">{formatTime(ev.created_at)}</time>
-      <span className="inline-flex shrink-0 items-center rounded-sm bg-sig-amber px-2 py-0.5 font-boardc text-[17px] font-bold text-strip-ink">
+      <time className="w-[4.5rem] shrink-0 font-board text-[13.5px] text-cloud-2">{formatTime(ev.created_at)}</time>
+      <span className="inline-flex shrink-0 items-center rounded-sm bg-fill-amber px-2 py-0.5 font-boardc text-[17px] font-bold text-strip-ink">
         +{ev.points}
       </span>
-      <p className="min-w-0 flex-1 text-[17px] font-semibold text-white">
+      <p className="min-w-0 flex-1 text-[17px] font-semibold text-hi">
         {name}
-        {ev.response && <span className="ml-3 break-all font-mono text-[13.5px] font-normal text-cloud-2">{ev.response}</span>}
+        {ev.response && <span className="ml-3 break-all font-board text-[13.5px] font-normal text-cloud-2">{ev.response}</span>}
       </p>
-      <span className="hidden shrink-0 font-mono text-[13.5px] text-cloud-2 sm:inline">{ev.ip}</span>
+      <span className="hidden shrink-0 font-board text-[13.5px] text-cloud-2 sm:inline">{ev.ip}</span>
     </article>
   );
 }
@@ -101,13 +101,13 @@ export default function LiveFeed({
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-deck-800">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-deck-600 px-5 py-3">
         <div className="flex min-w-0 items-baseline gap-3">
-          <h2 className="font-boardc text-xl font-semibold text-white">Live Event Telemetry</h2>
+          <h2 className="font-boardc text-xl font-semibold text-hi">Live Event Telemetry</h2>
           <span className="text-[15px] text-cloud-2">{shown} shown</span>
         </div>
 
         {selectedSessionId && (
           <div className="flex shrink-0 items-center gap-2">
-            <span className="rounded-sm bg-sig-amber/15 px-2.5 py-1 font-mono text-[13.5px] text-sig-amber">
+            <span className="rounded-sm bg-sig-amber/15 px-2.5 py-1 font-board text-[13.5px] text-sig-amber">
               {selectedSession?.ip || selectedSessionId.slice(0, 8)}
             </span>
             <button
@@ -125,7 +125,7 @@ export default function LiveFeed({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {events.length === 0 ? (
           <div className="flex h-full min-h-[260px] flex-col items-start justify-center px-8 sm:px-14">
-            <p className="font-boardc text-3xl font-semibold text-white">
+            <p className="font-boardc text-3xl font-semibold text-hi">
               {selectedSessionId ? 'Nothing from this session yet.' : 'No one has touched the trap yet.'}
             </p>
             <p className="mt-2 max-w-lg text-[17px] leading-relaxed text-cloud-2">
@@ -158,9 +158,9 @@ export default function LiveFeed({
                   isNew ? 'animate-sprung' : ''
                 }`}
               >
-                <time className="pt-0.5 font-mono text-[13.5px] text-cloud-2">{formatTime(ev.created_at || ev.ts)}</time>
+                <time className="pt-0.5 font-board text-[13.5px] text-cloud-2">{formatTime(ev.created_at || ev.ts)}</time>
 
-                <span className="flex items-start gap-2 pt-0.5 text-[15px] font-semibold text-white">
+                <span className="flex items-start gap-2 pt-0.5 text-[15px] font-semibold text-hi">
                   <span className={`mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full ${kind.dot}`} aria-hidden="true" />
                   {kind.label}
                 </span>
@@ -171,7 +171,7 @@ export default function LiveFeed({
                       type="button"
                       onClick={() => onSelectSession(ev.session_id)}
                       title="Show only this session"
-                      className="rounded font-mono text-[14px] text-cloud underline decoration-deck-500 underline-offset-4 transition-colors hover:text-sig-amber hover:decoration-sig-amber"
+                      className="rounded font-board text-[14px] text-cloud underline decoration-deck-500 underline-offset-4 transition-colors hover:text-sig-amber hover:decoration-sig-amber"
                     >
                       {ip}
                     </button>
@@ -179,14 +179,14 @@ export default function LiveFeed({
                     {ev.mitre_id && ev.mitre_id !== 'T0000' && (
                       <span
                         title={ev.mitre_name || ev.mitre_id}
-                        className="rounded-sm bg-deck-900 px-1.5 py-px font-mono text-[12.5px] text-sig-amber"
+                        className="rounded-sm bg-deck-900 px-1.5 py-px font-board text-[12.5px] text-sig-amber"
                       >
                         {ev.mitre_id}
                       </span>
                     )}
                   </div>
 
-                  <div className="mt-1.5 break-all rounded-sm bg-deck-900 px-3 py-2 font-mono text-[14.5px] leading-relaxed text-white">
+                  <div className="mt-1.5 break-all rounded-sm bg-deck-900 px-3 py-2 font-board text-[14.5px] leading-relaxed text-hi">
                     <span className="mr-2 select-none text-sig-amber" aria-hidden="true">$</span>
                     {formatSnippet(ev.input, 2000) || <span className="italic text-cloud-3">(empty)</span>}
                   </div>
@@ -197,7 +197,7 @@ export default function LiveFeed({
                         <button
                           type="button"
                           onClick={() => toggleExpand(ev.id)}
-                          className="mt-0.5 shrink-0 rounded text-cloud-3 hover:text-white"
+                          className="mt-0.5 shrink-0 rounded text-cloud-3 hover:text-hi"
                           aria-label={isExpanded ? 'Collapse response' : 'Expand response'}
                           aria-expanded={isExpanded}
                         >
@@ -206,7 +206,7 @@ export default function LiveFeed({
                       ) : (
                         <span className="w-4 shrink-0" aria-hidden="true" />
                       )}
-                      <pre className="flex-1 whitespace-pre-wrap break-all font-mono text-[13.5px] leading-relaxed text-cloud-2">
+                      <pre className="flex-1 whitespace-pre-wrap break-all font-board text-[13.5px] leading-relaxed text-cloud-2">
                         {isExpanded ? cleanResponse : snippet}
                       </pre>
                     </div>

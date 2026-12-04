@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import Dashboard from '@/pages/Dashboard.jsx';
 import { TrapMark } from '@/components/TrapMark.jsx';
+import ThemeSwitch from '@/components/ThemeSwitch.jsx';
 
 function LoginScreen({ onSuccess }) {
   const [token, setToken] = useState('');
@@ -37,11 +38,14 @@ function LoginScreen({ onSuccess }) {
 
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-deck-900 px-5 font-board text-cloud">
+      <div className="absolute right-5 top-5">
+        <ThemeSwitch />
+      </div>
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center gap-3">
           <TrapMark className="h-11 w-11" />
           <div className="leading-tight">
-            <p className="font-boardc text-2xl font-semibold tracking-tight text-white">BearTrap Watch</p>
+            <p className="font-boardc text-2xl font-semibold tracking-tight text-hi">BearTrap Watch</p>
             <p className="text-[15px] text-cloud-2">Defender console</p>
           </div>
         </div>
@@ -59,7 +63,7 @@ function LoginScreen({ onSuccess }) {
             value={token}
             onChange={(e) => setToken(e.target.value)}
             aria-describedby="token-error"
-            className="mt-2 w-full rounded border border-strip-ink2/40 bg-white px-3.5 py-3 font-mono text-[15px] text-strip-ink transition-colors hover:border-strip-ink2 focus:border-strip-ink focus:outline-none focus:ring-2 focus:ring-sig-amber"
+            className="mt-2 w-full rounded border border-strip-ink2/40 bg-white px-3.5 py-3 font-board text-[15px] text-strip-ink transition-colors hover:border-strip-ink2 focus:border-strip-ink focus:outline-none focus:ring-2 focus:ring-sig-amber"
           />
           <p id="token-error" role="alert" className="mt-2 min-h-[1.5rem] text-[15px] font-medium text-[#b42318]">
             {error}
@@ -67,7 +71,7 @@ function LoginScreen({ onSuccess }) {
           <button
             type="submit"
             disabled={busy || !token}
-            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded bg-sig-amber px-4 py-3 text-[16px] font-bold text-strip-ink transition-colors hover:bg-[#ffc762] active:bg-[#f0a824] disabled:cursor-not-allowed disabled:opacity-45"
+            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded bg-fill-amber px-4 py-3 text-[16px] font-bold text-strip-ink transition-colors hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             <span>{busy ? 'Signing in…' : 'Sign in'}</span>

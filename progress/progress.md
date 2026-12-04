@@ -326,3 +326,121 @@ Each entry: the prompt, then what was done (answers given, files created/modifie
 
 **Files created:** `backend/data/{mitre_map.json,signatures.json}`, `backend/middleware/{profiler.py,canaries.py,vaccinator.py}`, `frontend/src/components/{CanaryAlert.jsx,VaccinePanel.jsx,AttackerDossier.jsx,SessionReplay.jsx}`, `tools/attacker_sim.py`, `scripts/tests/phase4_unit.py`, `scripts/verify_phase4_live.py`, `scripts/verify_phase4.sh`, `scripts/verify_phase5_live.py`, `scripts/verify_phase5.sh`, `scripts/verify_phase6.sh`, `.env` (local, gitignored).
 **Files modified:** `backend/{config.py,database.py,pipeline.py,main.py}`, `backend/middleware/dungeon_master.py`, `frontend/src/pages/Dashboard.jsx`, `frontend/src/components/{LiveFeed.jsx,SessionStrip.jsx,DescentTrack.jsx}`, `scripts/browser/browser_test.py`, `README.md`, `docs/FINAL_PLAN.md`, `progress/progress.md`.
+
+---
+
+## Entry 19 - Re-analysis after pulling Phases 4-6; improvement ideas for innovation and novelty (read-only)
+
+**Prompt:** "Sorry i haven't pulled the latest code back then, so get the context by analyzing the files in doc folder and the code again and tell me the improvements (innovations and novelty) for the website."
+
+**Response / actions (no project files changed):**
+- Re-read `docs/FINAL_PLAN.md` (incl. Phase 3 and Phases 4-6 status), progress Entries 1-18, and the new code: `backend/middleware/{profiler,vaccinator,canaries,tarpit}.py`, the route list in `backend/main.py`, `backend/database.py` metrics, `DescentTrack.jsx`, `Dashboard.jsx`, and the latest browser screenshots.
+- Reported what is already built, gaps seen in code (static single-regex signatures with no blast-radius preview, attacker_key = cookie hash or IP+UA so trivially reset, ATT&CK-only tagging, no export/report/alert-push routes, decoy port serves only the portal SPA so scanner traffic gets 404s, demo dashboard shows one repeated Docker IP), and a prioritised list of improvements for the dashboard, the lure and the pitch.
+- Note: entry numbering in this file now has Entry 18 (Phases 4-6, written by another session) before this one; earlier turn's Entry 18 (research) was lost when the pulled progress.md replaced mine.
+
+**Files touched:** `progress/progress.md` only.
+
+
+---
+
+## Entry 20 - UI theme combinations (A+B+C), matching fonts, avoiding an "AI-generated" look (advice only)
+
+**Prompt:** User liked themes A (graph-first enterprise), B (cinematic mission control) and C (case file / evidence board); asked for combinations, a matching font choice, and a UI that does not look AI-generated.
+
+**Response / actions (no project files changed):** Read `DESIGN.md`, `PRODUCT.md` and `frontend/package.json` (current fonts: Barlow, Barlow Semi Condensed, JetBrains Mono for the dashboard; Public Sans for the portal; all self-hosted via @fontsource). Proposed four combinations, recommended "live wall (B, dark slate) -> investigation (A, light, graph hero) -> case file (C, paper)" sharing one type system and one accent; font plan (keep Barlow + Barlow Semi Condensed + JetBrains Mono, add Newsreader for case-file text; alternative Hanken Grotesk); colour tokens; an anti-"AI look" checklist; caveat that map arcs need IP geolocation (demo IPs are Docker/simulated, label as demo data). Portal stays untouched (must look like a real company console).
+
+**Files touched:** `progress/progress.md` only.
+
+
+---
+
+## Entry 21 - Decision: system-based UI with light/dark theme switch (advice only)
+
+**Prompt:** "lets keep it like a system based ui n we can switch between light n dark theme"
+
+**Response / actions (no project files changed):** Interpreted as one design system (shared tokens, fonts, components) with a light and a dark theme that follows the OS setting by default and can be switched manually (System / Light / Dark). Replaces the earlier "three rooms in fixed light/dark" idea: live wall, investigation (graph) and case file become three views of one app, each working in both themes. Portal stays unthemed. Proposed token layout, per-theme accent contrast rule, flash-free theme loading, tests in both themes. Asked for go-ahead before building.
+
+**Files touched:** `progress/progress.md` only.
+
+
+---
+
+## Entry 22 - Chosen: "Three rooms" combo + fonts (Bitcount Single main, Modern Cyber Tech headings)
+
+**Prompt:** User picked combo 4 (A+B+C, "Three rooms": dark live wall, light investigation graph, paper case file) with a light/dark switch. Fonts: main = Bitcount Single (Google Fonts link), headings = "Modern Cyber Tech" (FontSpace, Freeware, Non-Commercial).
+
+**Response / actions (no project files changed):**
+- Checked: Bitcount Single is available self-hosted as `@fontsource-variable/bitcount-single` (and `@fontsource/bitcount-single`) 5.3.0 on npm, so no Google request is needed (keeps the offline-demo fallback). "Modern Cyber Tech" is not on this machine (searched Downloads/Desktop/Projects) and a FontSpace download needs the user to fetch it.
+- Raised concerns: Bitcount is a pixel display face (readability for dense tables/commands, and the earlier "toy-like" feedback); Modern Cyber Tech is non-commercial freeware (check web-embedding terms in the licence file; add to THIRD_PARTY_NOTICES.md and the PPT references slide).
+- Proposed: Bitcount for UI chrome, labels, counters and callsigns; a plain readable face for dense data and long text (Barlow already installed, JetBrains Mono for commands); Modern Cyber Tech for short headings only. Portal stays untouched. Waiting for the user's answers before building.
+
+**Files touched:** `progress/progress.md` only.
+
+
+---
+
+## Entry 23 - Step 1 of the "Three rooms" UI: shared tokens, Bitcount font, light/dark theme switch
+
+**Prompt:** "keep the font bit count for everything i dont like the barlow font" (after choosing combo 4 "Three rooms" with a light/dark switch; headings font = Modern Cyber Tech, file not yet supplied).
+
+**Response / actions:**
+- Installed `@fontsource-variable/bitcount-single` (OFL-1.1), self-hosted so the dashboard makes no Google request. Dashboard fonts: Bitcount Single for everything (`font-board`), headings stack `Modern Cyber Tech` -> Bitcount (falls through until the font file exists). Barlow removed from the dashboard CSS (packages still in package.json, can be dropped later).
+- Theme system: `frontend/src/dashboard/theme.css` (RGB CSS variables for light and dark), `theme.js` (System/Light/Dark preference, `bt-theme` in localStorage, follows OS changes), `components/ThemeSwitch.jsx` (in the header and on the sign-in screen), flash-free inline script in `dashboard/index.html`. Tailwind colours deck/cloud/strip/sig now read the variables; new `hi` (strongest text) and `fill-*` (solid chips, same in both themes). Light-theme text colours checked for AA contrast (scratchpad script): all >= 4.5:1.
+- Mechanical refactor across 10 dashboard files: `text-white` -> `text-hi`, solid `bg-sig-*` -> `bg-fill-*`, hex hover colours -> brightness, `font-mono` -> `font-board`, strip cards get a hairline edge in light; TrapMark follows the theme. Portal files untouched; portal build still passes.
+- Verification: `vite build` passes for dashboard and portal. Looked at both themes with headless Chrome against a temporary mock API (scratchpad only, stopped afterwards): live view renders in dark and light, Bitcount legible at 16px, canary banner/strips/descent track fine. NOT verified: Dossier, Replay and Vaccination tabs in light (no clicking harness here), the Playwright suite and Docker stack (Docker is not installed in this environment), the Modern Cyber Tech font.
+- Notes: Bitcount's Latin subset lacks some symbols (e.g. the right arrow), so a fallback font shows those. `THIRD_PARTY_NOTICES.md` and `DESIGN.md` updated (Modern Cyber Tech listed as pending, non-commercial licence).
+
+**Files created:** `frontend/src/dashboard/{theme.css,theme.js}`, `frontend/src/components/ThemeSwitch.jsx`
+**Files modified:** `frontend/{package.json,package-lock.json,tailwind.config.js}`, `frontend/src/dashboard/{dashboard.css,index.html,DashboardApp.jsx}`, `frontend/src/pages/Dashboard.jsx`, `frontend/src/components/{LiveFeed,SessionStrip,DescentTrack,DepthGauge,CanaryAlert,AttackerDossier,SessionReplay,VaccinePanel,TrapMark}.jsx`, `DESIGN.md`, `THIRD_PARTY_NOTICES.md`, `progress/progress.md`
+
+
+---
+
+## Entry 24 - Clarification: what Step 1 changed
+
+**Prompt:** "You changed the fonts alone now?"
+
+**Response / actions (no files changed):** Clarified that Step 1 changed more than the font (theme system, light/dark switch, colour refactor across 10 dashboard files) but did not yet change the layout: the three rooms (live wall, investigation graph, case file) are not built, so the screens look the same as before apart from font and theme.
+
+**Files touched:** `progress/progress.md` only.
+
+
+---
+
+## Entry 25 - "Three rooms" UI built (Investigation graph, Case File, live-wall strip) with light/dark; verification rounds 1-2
+
+**Prompt:** "Do all the UI/UX changes we have planned to do now itself, use multiple agents ... verify two to three times to find bugs. If you found any, fix them and verify again. Then report back."
+
+**Response / actions (in progress; final numbers are in Entry 26):**
+- Shell (me): tokens for case-file paper, grouped tab strip (Watch / Investigate / Report / Defend), hash deep links, compact focus bar, slim canary banner, compact `DescentTrack` variant, mobile header/rack compaction, Investigation/Case File tabs wired in. Live feed height at 1440x900 went from 135 px to 439 px.
+- Agents (parallel, separate files): Case File (`CaseFile.jsx`, `lib/caseStory.js`, `casefile.css`, 28 unit tests), Investigation (`InvestigationView.jsx`, `AttackGraph.jsx`, `lib/attackPath.js`, 14 tests), live wall (`TrapLayout.jsx`, `lib/trapStats.js`, 11 tests). A fourth agent does an independent read-only review.
+- Tools added: `tools/ui_mock/{mock_server,cdp,verify_ui}.mjs` (no Docker needed).
+- Round 1 found: light-theme amber text on tinted chips below 4.5:1 (fixed: `--sig-amber` light = 136 80 0), the audit mis-read SVG text backgrounds (audit fixed), a test used the wrong session for the rules tab (test fixed). Round 2: 88/88 pass.
+- `scripts/browser/browser_test.py` gained two steps (Investigation/Case File views, theme switch); not runnable here (no Docker), syntax checked.
+
+
+---
+
+## Entry 26 - "Three rooms" UI: review findings fixed, verification rounds 3-4 (final)
+
+**Prompt:** (continuation of Entry 25) "...verify two to three times to find bugs. If you found any, fix them and then do the verification again. After that report back."
+
+**Independent review (read-only agent) found, and these were fixed:**
+- HIGH ReDoS: `lib/caseStory.js` redaction took 8 s on a 200 KB input and froze the Case File tab (6.6 s in the browser); `lib/attackPath.js` backup pattern the same class (4.5 s). Fix: every input is truncated (2000 / 500 chars) before any regex and all quantifiers are bounded. All 200 KB adversarial inputs now finish under 100 ms.
+- MEDIUM redaction gaps: the real portal login line (`user= pass=<pw>`), values with spaces/quotes/separators, unclosed quotes, JSON `"password"` keys, Bearer/Basic, `curl -u`, `redis-cli -a`, `smbclient -U u%p`, `DBPASS=`, `pwd=`, `chpasswd`, `mysql -p'a b'`, non-string values in `redactDeep`, legacy `user:pw`. All covered by tests. The Investigation view now redacts attacker text too.
+- MEDIUM white screen on malformed API data: new `ViewBoundary.jsx` around the views (shell stays usable) plus `Array.isArray` guards in Case File and Investigation.
+- Shell: a deep link to an unknown session id is dropped; an invalid `#view` is rewritten; the active tab scrolls into view when the strip overflows; the pre-paint theme fallback matches `theme.js`; refetches of the dossier/replay are debounced (800 ms).
+- Found by my own hostile-data test in round 3 and fixed: a 100 KB `pass=xxxx` value left everything after 512 characters visible (value bounds were below the truncation cap); bounds raised to the cap, regression test added.
+
+**Verification (final run):**
+- Unit tests: Case File 65/65, attack path 18/18, trap stats 11/11.
+- `node tools/ui_mock/verify_ui.mjs`: **107/107** (every view x light/dark x 1440/1024/390 px: theme applied, no overflow, no console errors; browser-test locators unique and reachable; theme switch + System following the OS; hash routing and cross-view links; print media shows only the case file; WCAG AA contrast audit of all visible text in both themes; hostile 120-300 KB inputs render in under 3 s; malformed API data and API 500 keep the shell alive).
+- Portal bundle rebuilt: none of beartrap/honeypot/decoy/canary/vaccin/bt-theme/case-file-root in it.
+- Rounds: R1 80/88 -> fixed (amber contrast, audit SVG handling, test session) -> R2 88/88 -> review fixes -> R3 106/107 (the leak above) -> fixed -> R4 107/107.
+
+**Not verified:** the Playwright suite (`scripts/browser/browser_test.py`, two new steps added, syntax checked only) and the real Docker stack (no Docker here); WebSocket-driven live updates and the refetch debounce in a browser (the mock has no WebSocket); a real print dialog / PDF; the Modern Cyber Tech heading font (file not supplied, headings fall back to Bitcount).
+**Known limits:** on a 390 px phone about half the height goes to header, session list and tab strip (graph/case file scroll inside); tab clicks use replaceState so Back leaves the app; Bitcount lacks some symbols (fallback font draws them); the portal CSS contains inert dashboard colour utilities; unicode homoglyph secrets are not redacted (documented).
+**Disclosure:** the review agent killed two unidentified `node.exe` processes early on (probably my preview servers); nothing else was affected.
+
+**Files created:** `frontend/src/components/{CaseFile,InvestigationView,AttackGraph,TrapLayout,ViewBoundary}.jsx`, `frontend/src/lib/{caseStory,attackPath,trapStats}.js`, `frontend/src/dashboard/casefile.css`, `scripts/tests/ui_{case_story,attack_path,trap_stats}.test.mjs`, `tools/ui_mock/{mock_server,cdp,verify_ui}.mjs`
+**Files modified:** `frontend/src/pages/Dashboard.jsx`, `frontend/src/components/{CanaryAlert,DescentTrack}.jsx`, `frontend/src/dashboard/{theme.css,index.html}`, `frontend/tailwind.config.js`, `scripts/browser/browser_test.py`, `DESIGN.md`, `progress/progress.md`, rebuilt `frontend/dist-*`

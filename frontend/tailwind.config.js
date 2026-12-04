@@ -16,8 +16,10 @@ export default {
       fontFamily: {
         sans: ['"Public Sans Variable"', 'system-ui', 'Segoe UI', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
-        board: ['Barlow', 'system-ui', 'Segoe UI', 'sans-serif'],
-        boardc: ['"Barlow Semi Condensed"', 'Barlow', 'system-ui', 'sans-serif'],
+        // Dashboard: Bitcount Single everywhere. Headings use Modern Cyber Tech once its file is added
+        // (frontend/src/fonts/); until then they fall through to Bitcount.
+        board: ['"Bitcount Single Variable"', 'system-ui', 'Segoe UI', 'sans-serif'],
+        boardc: ['"Modern Cyber Tech"', '"Bitcount Single Variable"', 'system-ui', 'sans-serif'],
       },
       colors: {
         // --- portal
@@ -29,10 +31,48 @@ export default {
         ink: { DEFAULT: '#17231f', 2: '#4a5a53', 3: '#5f6e67' },
         state: { ok: '#1a7f4b', bad: '#b42318', warn: '#a15c07' },
         // --- dashboard
-        deck: { 900: '#111925', 800: '#172131', 700: '#1f2b3e', 600: '#2c3b52', 500: '#3d4f6a' },
-        cloud: { DEFAULT: '#eef3f9', 2: '#b4c1d1', 3: '#8b9bb0' },
-        strip: { DEFAULT: '#e8edf3', 2: '#d5dde8', ink: '#101826', ink2: '#44546a' },
-        sig: { amber: '#ffb938', bot: '#ff6a4d', human: '#5cb2ff', ok: '#4fd69c', ai: '#b9a2ff' },
+        // Theme-aware: the values live in src/dashboard/theme.css (light and dark). Names are kept from the first
+        // dashboard: deck = surfaces, cloud = text, hi = strongest text, strip = cards, sig = signal text and lines,
+        // fill = solid signal chips.
+        deck: {
+          900: 'rgb(var(--deck-900) / <alpha-value>)',
+          800: 'rgb(var(--deck-800) / <alpha-value>)',
+          700: 'rgb(var(--deck-700) / <alpha-value>)',
+          600: 'rgb(var(--deck-600) / <alpha-value>)',
+          500: 'rgb(var(--deck-500) / <alpha-value>)',
+        },
+        cloud: {
+          DEFAULT: 'rgb(var(--cloud) / <alpha-value>)',
+          2: 'rgb(var(--cloud-2) / <alpha-value>)',
+          3: 'rgb(var(--cloud-3) / <alpha-value>)',
+        },
+        hi: 'rgb(var(--hi) / <alpha-value>)',
+        strip: {
+          DEFAULT: 'rgb(var(--strip) / <alpha-value>)',
+          2: 'rgb(var(--strip-2) / <alpha-value>)',
+          hover: 'rgb(var(--strip-hover) / <alpha-value>)',
+          edge: 'rgb(var(--strip-edge) / <alpha-value>)',
+          ink: '#101826',
+          ink2: '#44546a',
+        },
+        sig: {
+          amber: 'rgb(var(--sig-amber) / <alpha-value>)',
+          bot: 'rgb(var(--sig-bot) / <alpha-value>)',
+          human: 'rgb(var(--sig-human) / <alpha-value>)',
+          ok: 'rgb(var(--sig-ok) / <alpha-value>)',
+          ai: 'rgb(var(--sig-ai) / <alpha-value>)',
+        },
+        // Case file paper (warm; charcoal in dark). Always light when printed.
+        paper: {
+          DEFAULT: 'rgb(var(--paper) / <alpha-value>)',
+          2: 'rgb(var(--paper-2) / <alpha-value>)',
+          ink: 'rgb(var(--paper-ink) / <alpha-value>)',
+          ink2: 'rgb(var(--paper-ink2) / <alpha-value>)',
+          edge: 'rgb(var(--paper-edge) / <alpha-value>)',
+        },
+        stamp: 'rgb(var(--stamp) / <alpha-value>)',
+        // Solid chips always carry dark ink text, so they keep the same bright value in both themes.
+        fill: { amber: '#ffb938', bot: '#ff6a4d', human: '#5cb2ff', ok: '#4fd69c', ai: '#b9a2ff' },
       },
       keyframes: {
         sprung: {

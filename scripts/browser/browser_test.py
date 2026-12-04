@@ -177,6 +177,29 @@ with sync_playwright() as p:
         expect(dash.get_by_text("Live Event Telemetry")).to_be_visible(timeout=6000)
     step(dash, "dashboard Dossier, Replay, and Vaccination tabs render and switch cleanly", phase5_tabs)
 
+    def new_views():
+        # Investigation graph and the paper case file (UI redesign), plus deep links.
+        dash.get_by_role("button", name="Investigation", exact=True).click()
+        expect(dash.get_by_text("Route through the trap").first).to_be_visible(timeout=8000)
+        dash.get_by_role("button", name="Case File", exact=True).click()
+        expect(dash.locator("#case-file-root")).to_be_visible(timeout=8000)
+        expect(dash.get_by_role("button", name=re.compile("Print")).first).to_be_visible(timeout=6000)
+        assert "view=case" in dash.evaluate("location.hash"), "tab did not update the address hash"
+        dash.get_by_role("button", name="Live Feed").click()
+        expect(dash.get_by_text("Live Event Telemetry")).to_be_visible(timeout=6000)
+    step(dash, "dashboard Investigation graph and Case File views render", new_views)
+
+    def theme_switch():
+        dash.get_by_role("radio", name=re.compile("Dark")).click()
+        assert dash.evaluate("document.documentElement.dataset.theme") == "dark"
+        dash.get_by_role("radio", name=re.compile("Light")).click()
+        assert dash.evaluate("document.documentElement.dataset.theme") == "light"
+        dash.screenshot(path=f"{OUT}/07b_dashboard_light.png")
+        dash.get_by_role("radio", name=re.compile("Dark")).click()
+        stored = dash.evaluate("JSON.stringify(Object.assign({}, localStorage))")
+        assert TOKEN not in stored, "the access token ended up in localStorage"
+    step(dash, "dashboard theme switch (Light/Dark) works and stores no token", theme_switch)
+
     # ------------------------------------------------------------------ paste cap
     print("== 4. Input limits")
     def paste_cap():
