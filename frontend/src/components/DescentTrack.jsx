@@ -6,6 +6,7 @@ export const STAGES = [
   { kind: 'BACKUP_FOUND', label: 'Found backups', points: 10 },
   { kind: 'CRED_FOUND', label: 'Found credentials', points: 8 },
   { kind: 'SENSITIVE_READ', label: 'Read sensitive file', points: 3 },
+  { kind: 'BAIT_OPENED', label: 'Opened bait', points: 10 },
   { kind: 'CRED_USED', label: 'Used credentials', points: 12 },
   { kind: 'HOST_REACHED', label: 'Reached another host', points: 12 },
   { kind: 'PERSISTENCE', label: 'Planted persistence', points: 15 },
@@ -28,7 +29,7 @@ export default function DescentTrack({ milestones = [] }) {
       <p className="mb-3 text-[15px] text-cloud-2">
         <span className="font-semibold text-white">{done} of {STAGES.length}</span> bait-chain stages reached
       </p>
-      <ol className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4 xl:grid-cols-7">
+      <ol className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4 xl:grid-cols-8">
         {STAGES.map((s, i) => {
           const hit = reached.has(s.kind);
           return (

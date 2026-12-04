@@ -57,6 +57,8 @@ class Settings:
     ghost_max_age_s: int = 30
     dash_cookie_ttl_s: int = 12 * 3600
     dash_allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
+    session_max_time_s: int = 1800
+    session_idle_s: int = 900
 
     @property
     def llm_configured(self) -> bool:
@@ -101,4 +103,6 @@ def load_settings() -> Settings:
         cookie_secret=cookie_secret,
         demo_mode=_bool_env("DEMO_MODE", False),
         dash_allowed_hosts=("localhost", "127.0.0.1", "::1") + extra_hosts,
+        session_max_time_s=int(_float_env("SESSION_MAX_TIME_S", 1800)),
+        session_idle_s=int(_float_env("SESSION_IDLE_S", 900)),
     )

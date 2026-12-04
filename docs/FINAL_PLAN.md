@@ -437,14 +437,14 @@ If time is short, cut order (last first): dead-end host and crackable archive �
 
 ## 17. Definition of done
 
-- [ ] `docker compose up` brings the full stack up from a clean clone.
-- [ ] Containment proofs (§5) captured.
-- [ ] Both surfaces convincing; breadcrumb chain reaches a canary hit.
-- [ ] All five modules visible on the dashboard.
-- [ ] Vaccinate → live Nginx block → undo works; failure path safe.
-- [ ] Dashboard is authenticated and not reachable from the attacker side.
+- [x] `docker compose up` brings the full stack up from a clean clone.
+- [x] Containment proofs (§5) captured.
+- [x] Both surfaces convincing; breadcrumb chain reaches a canary hit.
+- [x] All five modules visible on the dashboard.
+- [x] Vaccinate → live Nginx block → undo works; failure path safe.
+- [x] Dashboard is authenticated and not reachable from the attacker side.
 - [ ] Metrics recorded; PPT updated (Postgres, LLM names, references, metrics).
-- [ ] `THIRD_PARTY_NOTICES.md` complete.
+- [x] `THIRD_PARTY_NOTICES.md` complete.
 - [ ] Demo rehearsed three times, with offline/LLM-failure fallback tested.
 
 ---
@@ -569,3 +569,16 @@ syslog, sessions and processes into the read-only `ghost_data` volume), `tarpit`
 Bugs found and fixed during verification: `lsb_release`, `lscpu`, `nproc`, `userdel`, `adduser`, `service` were implemented but missing from the seed `/usr/bin` (so "command not found"); the Phase 2 timing test now measures dashboard arrival independently of the deliberate tarpit delay; LLM timeouts/token budgets tightened; netstat/ifconfig return the real Ubuntu apt hint.
 
 **Honest limits.** (1) llama3.2:3b is a small model: on CPU it is slow (9-16 s); use the GPU override for the demo (~1-3 s). (2) Gemini sometimes stalls or returns 503 ("high demand"); the router falls back and the live test retries once. (3) Nginx sees the Docker gateway IP, not the real client IP, in this WSL setup (attacker_key falls back to the cookie). (4) WSL idles out and restarts containers when no terminal is open. (5) The new terminal should be looked at once by eye in a real browser (the Playwright test passes; screenshots in `scripts/browser/screenshots/`).
+
+---
+
+## Phases 4–6 (Intelligence, Dashboard Polish, Simulator & Hardening): DONE and verified (2026-12-04)
+
+- **Phase 4 (`backend/middleware/{profiler,canaries,vaccinator}.py`, `backend/data/{mitre_map,signatures}.json`):**
+  - Live heuristic session profiler (`AUTOMATED_BOT`, `HUMAN_OPERATOR`, `UNKNOWN` <5 events without scanner UA) + confidence % + MITRE ATT&CK dictionary/regex mapper (`T1033`, `T1083`, `T1087.001`, `T1190`, `T1136.001`, etc.) with cached fallback.
+  - Three canary kinds (`FILE`, `CREDENTIAL`, `URL`): bait file downloads (`GET /api/v1/files/{filename}`), 1x1 transparent GIF/URL beacons (`GET /s/{id}.gif`, `GET /s/{id}`), and global + breadcrumb credential matching across portal login and shell prompts (`psql`, `sudo`, `su`, `PGPASSWORD`). `FILE`/`URL` beacon hits record `BAIT_OPENED`, `CANARY_HIT`, `canary_alert`, and `HIGH_VALUE` auto-stop.
+  - Safe Auto-Vaccination: pre-validated percent-encoded signature extraction (rejects `{ } ; " ' \n \` $` and length > 120, checks `reload_watcher.sh` grammar, allow-lists private/loopback/Docker IPs), `POST /api/vaccinate/{id}` atomic handoff via `/exchange`, `POST /api/vaccinate/{id}/undo` rollback, `422 FAILED` safety path, plus engine-level enforcement of `APPLIED` rules.
+- **Phase 5 (`frontend/src/components/{CanaryAlert,AttackerDossier,SessionReplay,VaccinePanel}.jsx`, `Dashboard.jsx`):**
+  - Critical `CanaryAlert` banner, `AttackerDossier` (profile + confidence, MITRE summary, canaries, world persistence, **Drop breadcrumb**, **End session**, **Block IP**), `SessionReplay` timeline scrubber with play/pause/speed and MITRE chips, `VaccinePanel` with **Vaccinate & Block**, **Undo**, copyable `iptables`, and live `/api/metrics` tiles.
+- **Phase 6 (`tools/attacker_sim.py`, `scripts/verify_phase{4,5,6}.sh`):**
+  - Standalone stdlib attacker simulator (`--mode bot|human|sqli`), containment checks (`NetworkMode=none`, `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `check_no_exec.sh` clean), and expanded Playwright browser test (`22/22` pass).

@@ -10,12 +10,15 @@ const KIND = {
   PERSISTENCE: { dot: 'bg-sig-bot', label: 'Persistence' },
   CRED_USE: { dot: 'bg-sig-bot', label: 'Credential reuse' },
   CANARY_HIT: { dot: 'bg-sig-bot', label: 'Canary hit' },
+  DEFENDER_ACTION: { dot: 'bg-sig-ai', label: 'Defender action' },
 };
 
 const MILESTONE_NAME = {
+  LOGIN_BYPASS: 'Bypassed portal login',
   BACKUP_FOUND: 'Found the backup folder',
   CRED_FOUND: 'Found credentials',
   SENSITIVE_READ: 'Read a sensitive file',
+  BAIT_OPENED: 'Opened bait file',
   PERSISTENCE: 'Planted persistence',
   CRED_USED: 'Used stolen credentials',
   HOST_REACHED: 'Reached another host',
@@ -173,6 +176,14 @@ export default function LiveFeed({
                       {ip}
                     </button>
                     <span className="text-cloud-3">{where}</span>
+                    {ev.mitre_id && ev.mitre_id !== 'T0000' && (
+                      <span
+                        title={ev.mitre_name || ev.mitre_id}
+                        className="rounded-sm bg-deck-900 px-1.5 py-px font-mono text-[12.5px] text-sig-amber"
+                      >
+                        {ev.mitre_id}
+                      </span>
+                    )}
                   </div>
 
                   <div className="mt-1.5 break-all rounded-sm bg-deck-900 px-3 py-2 font-mono text-[14.5px] leading-relaxed text-white">

@@ -201,6 +201,8 @@ async def record_and_broadcast(
     command_class: str | None = None,
     delay_ms: int | None = None,
     latency_ms: int | None = None,
+    mitre_id: str | None = None,
+    mitre_name: str | None = None,
 ) -> dict[str, Any]:
     if latency_ms is None:
         latency_ms = max(0, int((time.monotonic() - started_monotonic) * 1000))
@@ -212,6 +214,8 @@ async def record_and_broadcast(
         response_text=clean_db_text(response_text, 8192),
         source=source,
         latency_ms=latency_ms,
+        mitre_id=mitre_id,
+        mitre_name=mitre_name,
         command_class=command_class,
         delay_ms=delay_ms,
     )

@@ -57,9 +57,12 @@ async def check_schema(pool: asyncpg.Pool) -> dict[str, Any]:
 async def get_session(pool: asyncpg.Pool, session_id: str) -> dict[str, Any] | None:
     row = await pool.fetchrow(
         """
-        SELECT id, attacker_key, ip, user_agent, surface, actor, depth, blocked, verdict, started_at, last_active_at
-        FROM sessions
-        WHERE id = $1::uuid
+        SELECT s.id, s.attacker_key, s.ip, s.user_agent, s.surface, s.actor, s.depth, s.blocked, s.verdict,
+               s.started_at, s.last_active_at, s.ended_at, s.end_reason,
+               COALESCE(w.visits, 1) AS visits
+        FROM sessions s
+        LEFT JOIN world_state w ON w.attacker_key = s.attacker_key
+        WHERE s.id = $1::uuid
         """,
         session_id,
     )
@@ -74,7 +77,7 @@ async def session_state(pool: asyncpg.Pool, session_id: str) -> dict[str, Any] |
     row = await pool.fetchrow(
         """
         SELECT s.id, s.attacker_key, s.ip, s.user_agent, s.surface, s.actor, s.depth, s.blocked, s.verdict,
-               s.started_at, s.last_active_at,
+               s.started_at, s.last_active_at, s.ended_at, s.end_reason,
                EXISTS(SELECT 1 FROM sessions b WHERE b.ip = s.ip AND b.blocked) AS ip_blocked
         FROM sessions s
         WHERE s.id = $1::uuid
@@ -224,13 +227,15 @@ async def list_sessions(
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     params.append(max(1, min(limit, 200)))
     query = f"""
-        SELECT s.id, s.ip, s.user_agent, s.surface, s.actor, s.depth, s.blocked, s.verdict,
-               s.started_at, s.last_active_at,
+        SELECT s.id, s.attacker_key, s.ip, s.user_agent, s.surface, s.actor, s.depth, s.blocked, s.verdict,
+               s.started_at, s.last_active_at, s.ended_at, s.end_reason,
+               COALESCE(w.visits, 1) AS visits,
                COUNT(e.id)::int AS event_count
         FROM sessions s
+        LEFT JOIN world_state w ON w.attacker_key = s.attacker_key
         LEFT JOIN events e ON e.session_id = s.id
         {where}
-        GROUP BY s.id
+        GROUP BY s.id, w.visits
         ORDER BY s.last_active_at DESC
         LIMIT ${len(params)}
     """
@@ -375,4 +380,434 @@ async def list_milestones(pool: asyncpg.Pool, *, limit: int = 500) -> list[dict[
         """,
         max(1, min(limit, 1000)),
     )
-    return [{**dict(r), "session_id": str(r["session_id"])} for r in rows]
+    return [_serialize_row(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 & 5: Profiler, Replay, Canaries, Vaccination Rules, Auto-Stop, Metrics
+# ---------------------------------------------------------------------------
+
+
+async def update_session_actor(pool: asyncpg.Pool, session_id: str, actor: str) -> None:
+    await pool.execute(
+        "UPDATE sessions SET actor = $2 WHERE id = $1::uuid",
+        session_id,
+        actor,
+    )
+
+
+async def update_session_verdict(pool: asyncpg.Pool, session_id: str, verdict: str) -> None:
+    await pool.execute(
+        "UPDATE sessions SET verdict = $2 WHERE id = $1::uuid",
+        session_id,
+        verdict,
+    )
+
+
+async def end_session(
+    pool: asyncpg.Pool,
+    session_id: str,
+    end_reason: str,
+    *,
+    block: bool = False,
+) -> dict[str, Any] | None:
+    row = await pool.fetchrow(
+        """
+        UPDATE sessions
+        SET ended_at = COALESCE(ended_at, now()),
+            end_reason = COALESCE(end_reason, $2),
+            blocked = CASE WHEN $3 THEN TRUE ELSE blocked END
+        WHERE id = $1::uuid
+        RETURNING id, attacker_key, ip, user_agent, surface, actor, depth, blocked, verdict,
+                  started_at, last_active_at, ended_at, end_reason
+        """,
+        session_id,
+        end_reason,
+        block,
+    )
+    return _serialize_row(row) if row else None
+
+
+async def block_session(pool: asyncpg.Pool, session_id: str) -> dict[str, Any] | None:
+    return await end_session(pool, session_id, "BLOCKED", block=True)
+
+
+async def list_session_events_ordered(
+    pool: asyncpg.Pool,
+    session_id: str,
+    *,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    rows = await pool.fetch(
+        """
+        SELECT id, session_id, type, input, response, source, command_class,
+               latency_ms, delay_ms, mitre_id, mitre_name, gap_ms, created_at
+        FROM events
+        WHERE session_id = $1::uuid
+        ORDER BY id ASC
+        LIMIT $2
+        """,
+        session_id,
+        max(1, min(limit, 1000)),
+    )
+    return [_serialize_row(r) for r in rows]
+
+
+async def list_session_milestones(pool: asyncpg.Pool, session_id: str) -> list[dict[str, Any]]:
+    rows = await pool.fetch(
+        """
+        SELECT id, session_id, kind, detail, points, created_at
+        FROM milestones
+        WHERE session_id = $1::uuid
+        ORDER BY id ASC
+        """,
+        session_id,
+    )
+    return [_serialize_row(r) for r in rows]
+
+
+async def ensure_credential_canary(
+    pool: asyncpg.Pool,
+    *,
+    session_id: str | None,
+    placement: str,
+    filename: str,
+    secret: str,
+) -> None:
+    await pool.execute(
+        """
+        INSERT INTO canaries (session_id, kind, placement, filename, secret)
+        VALUES ($1::uuid, 'CREDENTIAL', $2, $3, $4)
+        ON CONFLICT (secret) WHERE secret IS NOT NULL DO NOTHING
+        """,
+        session_id,
+        placement[:100],
+        filename[:100],
+        secret[:200],
+    )
+
+
+async def get_or_create_canary(
+    pool: asyncpg.Pool,
+    *,
+    session_id: str,
+    kind: str,
+    placement: str,
+    filename: str,
+    secret: str | None = None,
+) -> dict[str, Any]:
+    existing = await pool.fetchrow(
+        """
+        SELECT id, session_id, kind, placement, filename, secret, triggered, hit_count,
+               hit_ip, hit_ua, hit_at, created_at
+        FROM canaries
+        WHERE session_id = $1::uuid AND kind = $2 AND placement = $3
+        LIMIT 1
+        """,
+        session_id,
+        kind,
+        placement[:100],
+    )
+    if existing:
+        return _serialize_row(existing)
+    row = await pool.fetchrow(
+        """
+        INSERT INTO canaries (session_id, kind, placement, filename, secret)
+        VALUES ($1::uuid, $2, $3, $4, $5)
+        RETURNING id, session_id, kind, placement, filename, secret, triggered, hit_count,
+                  hit_ip, hit_ua, hit_at, created_at
+        """,
+        session_id,
+        kind,
+        placement[:100],
+        filename[:100],
+        secret[:200] if secret else None,
+    )
+    return _serialize_row(row)
+
+
+async def trigger_canary_by_id(
+    pool: asyncpg.Pool,
+    canary_id: str,
+    *,
+    hit_ip: str,
+    hit_ua: str,
+) -> dict[str, Any] | None:
+    row = await pool.fetchrow(
+        """
+        UPDATE canaries
+        SET triggered = TRUE,
+            hit_count = hit_count + 1,
+            hit_ip = $2,
+            hit_ua = $3,
+            hit_at = COALESCE(hit_at, now())
+        WHERE id = $1::uuid
+        RETURNING id, session_id, kind, placement, filename, secret, triggered, hit_count,
+                  hit_ip, hit_ua, hit_at, created_at
+        """,
+        canary_id,
+        hit_ip[:45],
+        _clean_text(hit_ua, 512) or "",
+    )
+    return _serialize_row(row) if row else None
+
+
+async def trigger_credential_canary(
+    pool: asyncpg.Pool,
+    *,
+    secret: str,
+    hit_ip: str,
+    hit_ua: str,
+) -> dict[str, Any] | None:
+    row = await pool.fetchrow(
+        """
+        UPDATE canaries
+        SET triggered = TRUE,
+            hit_count = hit_count + 1,
+            hit_ip = $2,
+            hit_ua = $3,
+            hit_at = COALESCE(hit_at, now())
+        WHERE kind = 'CREDENTIAL' AND secret = $1
+        RETURNING id, session_id, kind, placement, filename, secret, triggered, hit_count,
+                  hit_ip, hit_ua, hit_at, created_at
+        """,
+        secret[:200],
+        hit_ip[:45],
+        _clean_text(hit_ua, 512) or "",
+    )
+    return _serialize_row(row) if row else None
+
+
+async def list_canaries(
+    pool: asyncpg.Pool,
+    *,
+    session_id: str | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    if session_id:
+        rows = await pool.fetch(
+            """
+            SELECT id, session_id, kind, placement, filename, triggered, hit_count,
+                   hit_ip, hit_ua, hit_at, created_at
+            FROM canaries
+            WHERE session_id = $1::uuid OR (session_id IS NULL AND triggered = TRUE)
+            ORDER BY created_at DESC
+            LIMIT $2
+            """,
+            session_id,
+            max(1, min(limit, 500)),
+        )
+    else:
+        rows = await pool.fetch(
+            """
+            SELECT id, session_id, kind, placement, filename, triggered, hit_count,
+                   hit_ip, hit_ua, hit_at, created_at
+            FROM canaries
+            ORDER BY triggered DESC, created_at DESC
+            LIMIT $1
+            """,
+            max(1, min(limit, 500)),
+        )
+    return [_serialize_row(r) for r in rows]
+
+
+async def create_rule_if_new(
+    pool: asyncpg.Pool,
+    *,
+    session_id: str | None,
+    attack: str,
+    signature: str,
+    nginx_rule: str,
+    iptables_rule: str,
+) -> tuple[dict[str, Any], bool]:
+    """Create a PENDING rule unless an active PENDING or APPLIED rule with the same (attack, signature) exists."""
+    existing = await pool.fetchrow(
+        """
+        SELECT id, session_id, attack, signature, nginx_rule, iptables_rule, status, applied_at, created_at
+        FROM rules
+        WHERE attack = $1 AND signature = $2 AND status IN ('PENDING', 'APPLIED')
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        attack[:50],
+        signature,
+    )
+    if existing:
+        return _serialize_row(existing), False
+    row = await pool.fetchrow(
+        """
+        INSERT INTO rules (session_id, attack, signature, nginx_rule, iptables_rule, status)
+        VALUES ($1::uuid, $2, $3, $4, $5, 'PENDING')
+        RETURNING id, session_id, attack, signature, nginx_rule, iptables_rule, status, applied_at, created_at
+        """,
+        session_id,
+        attack[:50],
+        signature,
+        nginx_rule,
+        iptables_rule,
+    )
+    return _serialize_row(row), True
+
+
+async def list_rules(
+    pool: asyncpg.Pool,
+    *,
+    status: str | None = None,
+    session_id: str | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if status:
+        params.append(status)
+        clauses.append(f"status = ${len(params)}")
+    if session_id:
+        params.append(session_id)
+        clauses.append(f"session_id = ${len(params)}::uuid")
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    params.append(max(1, min(limit, 500)))
+    rows = await pool.fetch(
+        f"""
+        SELECT id, session_id, attack, signature, nginx_rule, iptables_rule, status, applied_at, created_at
+        FROM rules
+        {where}
+        ORDER BY id DESC
+        LIMIT ${len(params)}
+        """,
+        *params,
+    )
+    return [_serialize_row(r) for r in rows]
+
+
+async def get_rule(pool: asyncpg.Pool, rule_id: int) -> dict[str, Any] | None:
+    row = await pool.fetchrow(
+        """
+        SELECT id, session_id, attack, signature, nginx_rule, iptables_rule, status, applied_at, created_at
+        FROM rules
+        WHERE id = $1
+        """,
+        rule_id,
+    )
+    return _serialize_row(row) if row else None
+
+
+async def update_rule_status(pool: asyncpg.Pool, rule_id: int, status: str) -> dict[str, Any] | None:
+    row = await pool.fetchrow(
+        """
+        UPDATE rules
+        SET status = $2::varchar,
+            applied_at = CASE WHEN $2::varchar = 'APPLIED' THEN now() ELSE applied_at END
+        WHERE id = $1
+        RETURNING id, session_id, attack, signature, nginx_rule, iptables_rule, status, applied_at, created_at
+        """,
+        rule_id,
+        status,
+    )
+    return _serialize_row(row) if row else None
+
+
+async def list_applied_rules(pool: asyncpg.Pool) -> list[dict[str, Any]]:
+    rows = await pool.fetch(
+        """
+        SELECT id, session_id, attack, signature, nginx_rule, iptables_rule, status, applied_at, created_at
+        FROM rules
+        WHERE status = 'APPLIED'
+        ORDER BY id ASC
+        """
+    )
+    return [_serialize_row(r) for r in rows]
+
+
+async def get_metrics(pool: asyncpg.Pool) -> dict[str, Any]:
+    """Compute live impact metrics from PostgreSQL (docs/FINAL_PLAN.md §13)."""
+    s_row = await pool.fetchrow(
+        """
+        SELECT
+            COUNT(*)::int AS total_sessions,
+            COUNT(*) FILTER (WHERE ended_at IS NULL AND NOT blocked)::int AS active_sessions,
+            COUNT(*) FILTER (WHERE blocked)::int AS blocked_sessions,
+            COUNT(*) FILTER (WHERE actor = 'AUTOMATED_BOT')::int AS bots,
+            COUNT(*) FILTER (WHERE actor = 'HUMAN_OPERATOR')::int AS humans,
+            COUNT(*) FILTER (WHERE actor = 'UNKNOWN')::int AS unknown_actors,
+            COALESCE(MAX(depth), 0)::int AS max_depth
+        FROM sessions
+        """
+    )
+    e_row = await pool.fetchrow(
+        """
+        SELECT
+            COUNT(*)::int AS total_events,
+            COUNT(*) FILTER (WHERE source = 'CACHE')::int AS cache_events,
+            COUNT(*) FILTER (WHERE source = 'LLM')::int AS llm_events,
+            COUNT(*) FILTER (WHERE source = 'STATIC')::int AS static_events,
+            COUNT(*) FILTER (WHERE type = 'SHELL_CMD')::int AS shell_cmds,
+            COUNT(*) FILTER (WHERE type = 'SHELL_CMD' AND source = 'CACHE')::int AS shell_cache,
+            COUNT(*) FILTER (WHERE type = 'SHELL_CMD' AND source = 'LLM')::int AS shell_llm,
+            COUNT(*) FILTER (WHERE type != 'DEFENDER_ACTION' AND mitre_id IS NOT NULL)::int AS mitre_tagged,
+            COUNT(*) FILTER (WHERE type != 'DEFENDER_ACTION')::int AS attacker_events,
+            COALESCE(SUM(COALESCE(delay_ms, 0)), 0)::bigint AS added_dwell_ms
+        FROM events
+        """
+    )
+    r_row = await pool.fetchrow(
+        """
+        SELECT
+            COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending_rules,
+            COUNT(*) FILTER (WHERE status = 'APPLIED')::int AS applied_rules,
+            COUNT(*) FILTER (WHERE status = 'ROLLED_BACK')::int AS rolled_back_rules,
+            COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_rules
+        FROM rules
+        """
+    )
+    c_row = await pool.fetchrow(
+        """
+        SELECT
+            COUNT(*)::int AS total_canaries,
+            COUNT(*) FILTER (WHERE triggered)::int AS triggered_canaries,
+            COALESCE(SUM(hit_count), 0)::int AS total_canary_hits
+        FROM canaries
+        """
+    )
+    attacker_events = int(e_row["attacker_events"] or 0)
+    mitre_pct = round(100.0 * int(e_row["mitre_tagged"] or 0) / attacker_events, 1) if attacker_events else 0.0
+    shell_cmds = int(e_row["shell_cmds"] or 0)
+    cache_hit_pct = round(100.0 * int(e_row["shell_cache"] or 0) / shell_cmds, 1) if shell_cmds else 0.0
+    return {
+        "sessions": dict(s_row),
+        "events": {
+            **dict(e_row),
+            "mitre_coverage_pct": mitre_pct,
+            "shell_cache_hit_pct": cache_hit_pct,
+        },
+        "rules": dict(r_row),
+        "canaries": dict(c_row),
+    }
+
+
+async def sweep_stale_sessions(
+    pool: asyncpg.Pool,
+    *,
+    max_time_s: int = 1800,
+    idle_s: int = 900,
+) -> list[dict[str, Any]]:
+    """Auto-stop sessions that exceed MAX_TIME or IDLE thresholds."""
+    rows = await pool.fetch(
+        """
+        UPDATE sessions
+        SET ended_at = now(),
+            end_reason = CASE
+                WHEN started_at < now() - make_interval(secs => $1) THEN 'MAX_TIME'
+                ELSE 'IDLE'
+            END
+        WHERE ended_at IS NULL
+          AND blocked = FALSE
+          AND (
+              started_at < now() - make_interval(secs => $1::int)
+              OR last_active_at < now() - make_interval(secs => $2::int)
+          )
+        RETURNING id, ip, surface, actor, depth, blocked, ended_at, end_reason
+        """,
+        max(60, int(max_time_s)),
+        max(60, int(idle_s)),
+    )
+    return [_serialize_row(r) for r in rows]

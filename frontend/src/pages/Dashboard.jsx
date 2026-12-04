@@ -1,8 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, LogOut, RefreshCw } from 'lucide-react';
+import { Activity, Check, FileSearch, History, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import LiveFeed from '@/components/LiveFeed.jsx';
 import SessionStrip from '@/components/SessionStrip.jsx';
 import DescentTrack from '@/components/DescentTrack.jsx';
+import CanaryAlert from '@/components/CanaryAlert.jsx';
+import AttackerDossier from '@/components/AttackerDossier.jsx';
+import SessionReplay from '@/components/SessionReplay.jsx';
+import VaccinePanel from '@/components/VaccinePanel.jsx';
 import { TrapMark } from '@/components/TrapMark.jsx';
 
 const MAX_EVENTS = 400;
@@ -56,6 +60,12 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
   const [milestones, setMilestones] = useState({}); // session id -> [{kind, detail, points}]
   const [acked, setAcked] = useState({}); // session id -> event count already acknowledged
   const [loaded, setLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState('feed'); // feed | dossier | replay | vaccines
+  const [rules, setRules] = useState([]);
+  const [metrics, setMetrics] = useState(null);
+  const [canaryAlerts, setCanaryAlerts] = useState([]);
+  const [profiles, setProfiles] = useState({}); // session id -> { actor, confidence, reason }
+  const dismissedAlertsRef = useRef(new Set());
   const ackInitRef = useRef(false);
 
   const highlightTimersRef = useRef(new Map());
@@ -128,9 +138,12 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
   }, [handleUnauthorized]);
 
   const fetchInitialState = useCallback(async () => {
-    const [sessionsRes, eventsRes] = await Promise.allSettled([
+    const [sessionsRes, eventsRes, rulesRes, metricsRes, canariesRes] = await Promise.allSettled([
       fetch('/api/sessions', FETCH_OPTS),
       fetch('/api/events', FETCH_OPTS),
+      fetch('/api/rules', FETCH_OPTS),
+      fetch('/api/metrics', FETCH_OPTS),
+      fetch('/api/canaries', FETCH_OPTS),
     ]);
 
     if (
@@ -203,6 +216,38 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
       }
     } catch {
       // the track simply stays empty until the next refresh
+    }
+
+    if (rulesRes.status === 'fulfilled' && rulesRes.value.ok) {
+      const rData = await rulesRes.value.json().catch(() => null);
+      if (Array.isArray(rData?.rules)) setRules(rData.rules);
+    }
+    if (metricsRes.status === 'fulfilled' && metricsRes.value.ok) {
+      const mtData = await metricsRes.value.json().catch(() => null);
+      if (mtData && typeof mtData === 'object') setMetrics(mtData);
+    }
+    if (canariesRes.status === 'fulfilled' && canariesRes.value.ok) {
+      const cData = await canariesRes.value.json().catch(() => null);
+      const triggered = (cData?.canaries || []).filter((c) => c.triggered);
+      if (triggered.length > 0) {
+        setCanaryAlerts((prev) => {
+          const byKey = new Map(prev.map((a) => [a.alertId, a]));
+          for (const c of triggered) {
+            const alertId = `${c.id}:${c.hit_count || 1}`;
+            if (!dismissedAlertsRef.current.has(alertId) && !byKey.has(alertId)) {
+              byKey.set(alertId, {
+                alertId,
+                canary: c,
+                session_id: c.session_id,
+                ip: c.hit_ip,
+                user_agent: c.hit_ua,
+                message: `${c.kind} canary triggered: ${c.filename} (${c.placement || ''})`,
+              });
+            }
+          }
+          return Array.from(byKey.values());
+        });
+      }
     }
     setLoaded(true);
   }, [handleUnauthorized, trackSeenId]);
@@ -325,6 +370,60 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
           const sid = msg.session_id;
           if (!sid) return;
           setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, visits: v.visits } : s)));
+          return;
+        }
+
+        if (msg.type === 'profile_updated') {
+          const p = msg.payload || {};
+          const sid = msg.session_id;
+          if (!sid) return;
+          setProfiles((prev) => ({ ...prev, [sid]: p }));
+          if (p.actor) {
+            setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, actor: p.actor } : s)));
+          }
+          return;
+        }
+
+        if (msg.type === 'session_updated') {
+          const upd = msg.payload || {};
+          const sid = upd.id || msg.session_id;
+          if (!sid) return;
+          setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, ...upd } : s)));
+          return;
+        }
+
+        if (msg.type === 'rule_created' || msg.type === 'rule_updated') {
+          const rule = msg.payload || {};
+          if (!rule.id) return;
+          setRules((prev) => {
+            const idx = prev.findIndex((r) => r.id === rule.id);
+            if (idx === -1) return [rule, ...prev];
+            const copy = [...prev];
+            copy[idx] = rule;
+            return copy;
+          });
+          fetch('/api/metrics', FETCH_OPTS).then((r) => (r.ok ? r.json() : null)).then((d) => d && setMetrics(d)).catch(() => {});
+          return;
+        }
+
+        if (msg.type === 'canary_alert') {
+          const p = msg.payload || {};
+          const c = p.canary || {};
+          const alertId = `${c.id || Date.now()}:${c.hit_count || 1}`;
+          if (!dismissedAlertsRef.current.has(alertId)) {
+            setCanaryAlerts((prev) => [
+              {
+                alertId,
+                canary: c,
+                session_id: msg.session_id || c.session_id,
+                ip: p.ip || c.hit_ip,
+                user_agent: p.user_agent || c.hit_ua,
+                message: p.message,
+              },
+              ...prev.filter((a) => a.alertId !== alertId),
+            ]);
+          }
+          fetch('/api/metrics', FETCH_OPTS).then((r) => (r.ok ? r.json() : null)).then((d) => d && setMetrics(d)).catch(() => {});
           return;
         }
 
@@ -482,8 +581,53 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
 
   const focus = (selectedSessionId && sessionsById[selectedSessionId]) || sessions[0] || null;
   const focusCocked = focus ? isCocked(focus) : false;
-  const focusActor =
+  const focusProfile = focus ? profiles[focus.id] : null;
+  const focusActorBase =
     focus?.actor === 'AUTOMATED_BOT' ? 'Bot' : focus?.actor === 'HUMAN_OPERATOR' ? 'Human operator' : 'Not classified yet';
+  const focusActor =
+    focusProfile?.confidence && focus?.actor && focus.actor !== 'UNKNOWN'
+      ? `${focusActorBase} (${focusProfile.confidence}%)`
+      : focusActorBase;
+  const pendingRulesCount = rules.filter((r) => r.status === 'PENDING').length;
+
+  const handleApproveRule = useCallback(
+    async (ruleId) => {
+      const res = await fetch(`/api/vaccinate/${ruleId}`, { ...FETCH_OPTS, method: 'POST' });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return null;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.rule) {
+        setRules((prev) => prev.map((r) => (r.id === data.rule.id ? data.rule : r)));
+      }
+      fetchInitialState();
+      return { ok: res.ok && Boolean(data.ok), message: data.message || data.detail };
+    },
+    [fetchInitialState, handleUnauthorized],
+  );
+
+  const handleUndoRule = useCallback(
+    async (ruleId) => {
+      const res = await fetch(`/api/vaccinate/${ruleId}/undo`, { ...FETCH_OPTS, method: 'POST' });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return null;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.rule) {
+        setRules((prev) => prev.map((r) => (r.id === data.rule.id ? data.rule : r)));
+      }
+      fetchInitialState();
+      return { ok: res.ok && Boolean(data.ok), message: data.message || data.detail };
+    },
+    [fetchInitialState, handleUnauthorized],
+  );
+
+  const dismissCanaryAlert = useCallback((alertId) => {
+    if (alertId) dismissedAlertsRef.current.add(alertId);
+    setCanaryAlerts((prev) => prev.filter((a) => a.alertId !== alertId));
+  }, []);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-deck-900 font-board text-cloud">
@@ -601,6 +745,15 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <CanaryAlert
+            alerts={canaryAlerts}
+            onFocusSession={(sid) => {
+              setSelectedSessionId(sid);
+              setActiveTab('dossier');
+            }}
+            onDismiss={dismissCanaryAlert}
+          />
+
           {focus && (
             <section aria-label="Attacker in focus" className="shrink-0 border-b border-deck-600 bg-deck-900 px-5 py-4">
               <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -611,6 +764,12 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
                     {focusActor}, {focus.surface === 'TERMINAL' ? 'in the terminal' : 'on the portal'}, depth{' '}
                     <span className="font-semibold text-sig-amber">{focus.depth ?? 0}</span>
                     {focus.visits > 1 && <span className="text-sig-amber">, returning visitor (visit {focus.visits})</span>}
+                    {focus.blocked && <span className="ml-2 rounded-sm bg-sig-bot px-1.5 py-px text-[12.5px] font-bold text-strip-ink">BLOCKED</span>}
+                    {!focus.blocked && focus.end_reason && (
+                      <span className="ml-2 rounded-sm bg-deck-700 px-1.5 py-px text-[12.5px] font-semibold text-cloud-2">
+                        Ended: {focus.end_reason}
+                      </span>
+                    )}
                   </p>
                 </div>
                 {focusCocked && (
@@ -630,14 +789,67 @@ export default function Dashboard({ onUnauthorized, onSignOut }) {
             </section>
           )}
 
-          <LiveFeed
-            events={visibleEvents}
-            sessionsById={sessionsById}
-            selectedSessionId={selectedSessionId}
-            highlightedIds={highlightedIds}
-            onClearFilter={() => setSelectedSessionId(null)}
-            onSelectSession={(sid) => setSelectedSessionId(sid)}
-          />
+          {/* Workspace tab strip */}
+          <nav aria-label="Defender views" className="flex shrink-0 flex-wrap items-center gap-1 border-b border-deck-600 bg-deck-900 px-5 py-2">
+            {[
+              { id: 'feed', label: 'Live Feed', icon: Activity },
+              { id: 'dossier', label: 'Dossier & Actions', icon: FileSearch },
+              { id: 'replay', label: 'Session Replay', icon: History },
+              { id: 'vaccines', label: 'Vaccination & Metrics', icon: ShieldAlert, badge: pendingRulesCount },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-2 rounded px-3 py-1.5 text-[15px] font-medium transition-colors ${
+                    active ? 'bg-deck-700 text-white ring-1 ring-deck-500' : 'text-cloud-2 hover:bg-deck-800 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                  {tab.badge > 0 && (
+                    <span className="rounded-sm bg-sig-amber px-1.5 py-px text-[12.5px] font-bold text-strip-ink">
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {activeTab === 'feed' && (
+            <LiveFeed
+              events={visibleEvents}
+              sessionsById={sessionsById}
+              selectedSessionId={selectedSessionId}
+              highlightedIds={highlightedIds}
+              onClearFilter={() => setSelectedSessionId(null)}
+              onSelectSession={(sid) => setSelectedSessionId(sid)}
+            />
+          )}
+          {activeTab === 'dossier' && (
+            <AttackerDossier
+              session={focus}
+              onUnauthorized={handleUnauthorized}
+              onActionComplete={fetchInitialState}
+            />
+          )}
+          {activeTab === 'replay' && (
+            <SessionReplay session={focus} onUnauthorized={handleUnauthorized} />
+          )}
+          {activeTab === 'vaccines' && (
+            <VaccinePanel
+              rules={rules}
+              metrics={metrics}
+              selectedSessionId={selectedSessionId}
+              onApprove={handleApproveRule}
+              onUndo={handleUndoRule}
+              onRefresh={fetchInitialState}
+            />
+          )}
         </div>
       </main>
     </div>

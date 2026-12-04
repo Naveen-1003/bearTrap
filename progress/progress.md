@@ -296,3 +296,33 @@ Each entry: the prompt, then what was done (answers given, files created/modifie
 **Response / actions:** Read-only turn. Checked `backend/pipeline.py` and grepped for classification code. Explained the trap flow with scenarios. Key honest finding: the bot/human classifier (`sessions.actor`) is Phase 4 and is not built yet, so `actor` stays UNKNOWN today. The design does not need to tell users from hackers: the attacker port (8080) is not linked to any real system, so anyone who logs in is treated as suspect.
 
 **Files touched:** `progress/progress.md` only.
+
+---
+
+## Entry 18 — Phases 4, 5, and 6 implemented and verified on Docker Desktop
+
+**Prompt:** "in the github read or desciption there is still 3 more phases to be implemented, can we do that and as we do it update in the progress file also how do i connect this project to my docker desktop , is there any manual requirements i need to do?"
+
+**Response / actions:**
+- **Phase 4 (Intelligence and defence):**
+  - Built `backend/data/mitre_map.json` and `backend/middleware/profiler.py` (heuristic bot/human classifier with confidence %, typo/cadence/UA signals, `UNKNOWN` until >= 5 events without scanner UA; MITRE ATT&CK mapper + session verdict computation).
+  - Built `backend/middleware/canaries.py` (`FILE` beacon in `Q4_payroll_backup.html`, `URL` beacon in `readme_temp.txt` / `.env.bak`, global + breadcrumb `CREDENTIAL` traps, 43-byte 1x1 transparent GIF beacon `/s/{id}.gif`, `/s/{id}`, `HIGH_VALUE` auto-stop on bait open).
+  - Built `backend/data/signatures.json` and `backend/middleware/vaccinator.py` (safe signature detection for SQLi, XSS, path traversal, reverse shell, RCE; strict character/length validation and `reload_watcher.sh` grammar check; RFC1918/loopback/Docker gateway IP allow-list; atomic `/exchange` handoff; engine-level enforcement of `APPLIED` rules).
+  - Wired all intelligence hooks, new endpoints (`/api/v1/files/{filename}`, `/s/{beacon_path}`, `/api/sessions/{id}`, `/api/sessions/{id}/replay`, `/api/rules`, `/api/canaries`, `/api/metrics`, `/api/vaccinate/{id}`, `/api/vaccinate/{id}/undo`, `/api/sessions/{id}/block`, `/api/sessions/{id}/breadcrumb`, `/api/sessions/{id}/end`), and background `MAX_TIME`/`IDLE` session sweeper into `backend/database.py`, `backend/pipeline.py`, `backend/config.py`, `backend/middleware/dungeon_master.py`, and `backend/main.py`.
+- **Phase 5 (Dashboard + polish):**
+  - Built `frontend/src/components/{CanaryAlert,VaccinePanel,AttackerDossier,SessionReplay}.jsx` and updated `Dashboard.jsx`, `LiveFeed.jsx`, `SessionStrip.jsx`, and `DescentTrack.jsx` (added `BAIT_OPENED` stage, MITRE badges, live `profile_updated` / `canary_alert` / `rule_created` / `rule_updated` / `session_updated` WebSocket handlers, and Defender actions).
+- **Phase 6 (Attacker simulator, verification, & Docker Desktop):**
+  - Built `tools/attacker_sim.py` (stdlib bot/human/sqli simulator), `scripts/tests/phase4_unit.py`, `scripts/verify_phase4_live.py`, `scripts/verify_phase4.sh`, `scripts/verify_phase5_live.py`, `scripts/verify_phase5.sh`, `scripts/verify_phase6.sh`, and extended `scripts/browser/browser_test.py` for Phase 5 tabs.
+  - Created local `.env` (gitignored) from `.env.example` with generated `DASH_TOKEN` and `COOKIE_SECRET`, built and ran the full stack on Docker Desktop (`29.10.1`, Compose `v5.8.1`), and verified `llama3.2:3b` (2.0 GB) pulled in `ollama`.
+- **Bugs caught and fixed during verification:**
+  - `vaccinator.is_allowlisted_ip`: Python 3.12 marks RFC 5737 `203.0.113.0/24` as `is_private=True`; switched to explicit RFC1918/loopback/link-local CIDRs so public/demo IPs generate `iptables` rules cleanly.
+  - `canaries.build_bait_download`: `_BAIT_HTML_BASE.format(...)` collided with CSS `{ ... }` braces; switched to `.replace(...)`.
+  - `database.update_rule_status`: `asyncpg.exceptions.AmbiguousParameterError` on reused `$2` in `SET status = $2 ... WHEN $2 = 'APPLIED'`; cast explicitly as `$2::varchar`.
+- **Verification (after final code edits):**
+  - `phase4_unit.py`: **30/30** passed; `verify_phase4_live.py`: **30/30** passed; `verify_phase5_live.py`: **16/16** passed.
+  - Regression: `verify_phase2_hardening.py` **50/50**, `phase3_ghost_unit.py` **54/54** (all PASS), `phase3_fs_seed_check.py` **42/42**, `phase3_llm_unit.py` **55/55**, `phase3_shell_unit.py` **90/90**.
+  - Phase 6: decoy `docker inspect` (`NetworkMode=none`, `ReadonlyRootfs=true`, `CapDrop=[ALL]`), `attacker_sim.py --mode bot` & `--mode human` exited 0; Playwright `browser_test.py` **22/22** passed; `check_no_exec.sh` clean (0 forbidden calls).
+  - Cleaned test rows in Postgres and restarted `backend` so the 3 seeded global credential canaries are ready for live use.
+
+**Files created:** `backend/data/{mitre_map.json,signatures.json}`, `backend/middleware/{profiler.py,canaries.py,vaccinator.py}`, `frontend/src/components/{CanaryAlert.jsx,VaccinePanel.jsx,AttackerDossier.jsx,SessionReplay.jsx}`, `tools/attacker_sim.py`, `scripts/tests/phase4_unit.py`, `scripts/verify_phase4_live.py`, `scripts/verify_phase4.sh`, `scripts/verify_phase5_live.py`, `scripts/verify_phase5.sh`, `scripts/verify_phase6.sh`, `.env` (local, gitignored).
+**Files modified:** `backend/{config.py,database.py,pipeline.py,main.py}`, `backend/middleware/dungeon_master.py`, `frontend/src/pages/Dashboard.jsx`, `frontend/src/components/{LiveFeed.jsx,SessionStrip.jsx,DescentTrack.jsx}`, `scripts/browser/browser_test.py`, `README.md`, `docs/FINAL_PLAN.md`, `progress/progress.md`.

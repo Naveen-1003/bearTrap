@@ -35,11 +35,22 @@ export default function SessionStrip({ session, selected, cocked, onSelect, age 
             {where}, {session.event_count ?? 0} events, {age}
             {session.visits > 1 && <span className="font-semibold text-strip-ink">, visit {session.visits}</span>}
           </span>
-          {cocked && (
-            <span className="mt-1 inline-block rounded-sm bg-sig-amber px-1.5 py-px text-[13px] font-bold leading-snug text-strip-ink">
-              New activity
-            </span>
-          )}
+          <span className="mt-1 flex flex-wrap gap-1.5">
+            {cocked && (
+              <span className="inline-block rounded-sm bg-sig-amber px-1.5 py-px text-[13px] font-bold leading-snug text-strip-ink">
+                New activity
+              </span>
+            )}
+            {session.blocked ? (
+              <span className="inline-block rounded-sm bg-sig-bot px-1.5 py-px text-[12.5px] font-bold leading-snug text-strip-ink">
+                Blocked
+              </span>
+            ) : session.end_reason ? (
+              <span className="inline-block rounded-sm bg-strip-2 px-1.5 py-px text-[12.5px] font-semibold leading-snug text-strip-ink2">
+                {session.end_reason}
+              </span>
+            ) : null}
+          </span>
         </span>
 
         <span className="flex w-[6.25rem] shrink-0 flex-col justify-center gap-1.5 py-2.5 pr-3">

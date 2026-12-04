@@ -1,0 +1,43 @@
+[
+  {
+    "id": "sqli_union_select",
+    "attack": "SQLI",
+    "label": "SQL injection (UNION / tautology)",
+    "detect_regex": "(union\\s+(all\\s+)?select|(['\"]|%27|%22)\\s*(or|and)\\s*(['\"\\d]|%27)|1\\s*=\\s*1\\s*(--|%2d%2d)|;\\s*drop\\s+table)",
+    "signature": "(union.+select|%27.+or.+1=1|1=1|1%3d1|--%20)",
+    "nginx_target": "request_uri"
+  },
+  {
+    "id": "xss_script_probe",
+    "attack": "XSS",
+    "label": "Cross-site scripting payload",
+    "detect_regex": "(<script\\b|%3cscript|javascript:|onerror\\s*=|onload\\s*=|<img\\b[^>]*onerror)",
+    "signature": "(%3cscript|%3cimg.+onerror|javascript:|onerror=|onload=)",
+    "nginx_target": "request_uri"
+  },
+  {
+    "id": "path_traversal",
+    "attack": "PATH_TRAVERSAL",
+    "label": "Directory traversal / sensitive file probe",
+    "detect_regex": "(\\.\\./|\\.\\.\\\\|%2e%2e%2f|%2e%2e/|/etc/passwd|/etc/shadow|/proc/self/environ)",
+    "signature": "(%2e%2e/|%2e%2e%2f|/etc/passwd|/etc/shadow|proc/self/environ)",
+    "nginx_target": "request_uri"
+  },
+  {
+    "id": "reverse_shell",
+    "attack": "REVERSE_SHELL",
+    "label": "Reverse shell / remote pipe execution",
+    "detect_regex": "(/dev/(tcp|udp)/|bash\\s+-i\\b|sh\\s+-i\\b|nc(?:at)?\\s+.*-e\\s|mkfifo\\b|curl\\s+[^\\n]*\\|\\s*(ba)?sh|wget\\s+[^\\n]*\\|\\s*(ba)?sh|python3?\\s+-c\\s+.*socket)",
+    "signature": "(/dev/tcp/|/dev/udp/|bash.+-i|nc.+-e|mkfifo|curl.+%7c|wget.+%7c)",
+    "nginx_target": "request_uri"
+  },
+  {
+    "id": "rce_cmd_injection",
+    "attack": "RCE",
+    "label": "OS command injection / remote fetch",
+    "detect_regex": "((;|%3b|\\|\\||&&|%26%26)\\s*(id|whoami|uname|cat\\s+/etc|wget\\s+http|curl\\s+http)|\\$\\((whoami|id|cat\\s+/etc))",
+    "signature": "(%3bwhoami|%3bid|%3bcat|%26%26id|%26%26whoami|cat%20/etc|wget%20http|curl%20http)",
+    "nginx_target": "request_uri"
+  }
+]
+

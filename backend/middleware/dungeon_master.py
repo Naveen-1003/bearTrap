@@ -219,6 +219,7 @@ class Reply:
     notes: set[str] = field(default_factory=set)
     command: str = ""
     sleep_s: float = 0.0               # tarpit delay still to be served before the output is sent (defer_delay=True)
+    submitted_secret: str | None = None
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -258,6 +259,19 @@ class DungeonMaster(FsCommands, SysCommands):
 
     def close_shell(self, sh: ShellState) -> None:
         sh.world.active = max(0, sh.world.active - 1)
+
+    async def drop_breadcrumb(self, attacker_key: str, path: str, content: str, *, owner: str = "admin") -> str:
+        """Plant a fake file/credential/host note in an attacker's persistent world (live + Postgres)."""
+        world, _ = await self.store.get(attacker_key)
+        vfs = Vfs(self.seed, world.files)
+        canon = normalize(path, "/home/admin", "/home/admin")
+        root = User("root", 0, 0, frozenset({"root"}), "/root")
+        vfs.write_text(canon, "/", "/", root, content.rstrip("\n") + "\n", append=False)
+        vfs.chown(canon, "/", "/", root, owner, owner)
+        vfs.chmod(canon, "/", "/", root, 0o644)
+        world.dirty = True
+        await self.store.save(world)
+        return canon
 
     def rebuild_users(self, sh: ShellState) -> None:
         sh.users = build_userdb(self.seed, sh.world)
@@ -332,6 +346,9 @@ class DungeonMaster(FsCommands, SysCommands):
         close = False
 
         if sh.pending is not None:
+            pending_kind = sh.pending.get("kind")
+            if pending_kind in ("sudo", "su", "psql_pw") and line.strip():
+                reply.submitted_secret = line.strip()
             res = await self.handle_pending(sh, line)
             text = res.out + res.err
             classes.append(res.cls or tarpit.LIGHT)

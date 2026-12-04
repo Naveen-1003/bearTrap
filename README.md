@@ -27,9 +27,9 @@ watched live by the defender. **Nothing the attacker types is ever executed**: t
 | 1 Foundation | Docker Compose, Postgres, Nginx, FastAPI, hardened decoy | Done |
 | 2 Surfaces and logging | Fake portal, web terminal, live dashboard feed | Done |
 | 3 Deception | Dungeon Master shell, tarpit, milestones, world, Ghost Admin, Ollama and Gemini | Done |
-| 4 Intelligence and defence | Attacker profiling, MITRE mapping, canaries, Nginx "vaccination" rules | Planned |
-| 5 Dashboard polish | Dossier, replay, vaccine panel, canary alerts | Planned |
-| 6 Hardening and demo | Attacker simulator, final checks, demo script | Planned |
+| 4 Intelligence and defence | Attacker profiling, MITRE mapping, canaries, Nginx "vaccination" rules | Done |
+| 5 Dashboard polish | Dossier, replay, vaccine panel, canary alerts, metrics, defender actions | Done |
+| 6 Hardening and demo | Attacker simulator (`tools/attacker_sim.py`), verification suites, final checks | Done |
 
 Full plan: [docs/FINAL_PLAN.md](docs/FINAL_PLAN.md) · Build log: [progress/progress.md](progress/progress.md)
 
@@ -218,7 +218,10 @@ wsl -d Ubuntu -- bash -c "cd /mnt/d/Projects/VIT && bash scripts/verify_browser.
 | `verify_phase2.sh` | Portal, terminal, live feed | 10/10 |
 | `verify_phase2_hardening.sh` | Auth, rate limits, headers | 50/50 |
 | `verify_phase3.sh` | Shell engine, LLM adapter, fallback, real Gemini and Ollama | all pass (live 60/60) |
-| `verify_browser.sh` | Real Chromium (Playwright) driving the portal and dashboard | 21/21 |
+| `verify_phase4.sh` | Profiler, MITRE mapping, FILE/URL/CREDENTIAL canaries, Nginx vaccination | unit 30/30, live 30/30 |
+| `verify_phase5.sh` | Dossier, replay, metrics, breadcrumbs, end-session, block, defender auth | live 16/16 |
+| `verify_phase6.sh` | Containment guard, decoy sealing, `attacker_sim.py` (bot + human) | all pass |
+| `verify_browser.sh` | Real Chromium (Playwright) driving the portal and dashboard | 22/22 |
 
 `verify_phase3.sh` sends real requests to Gemini, so it needs `GEMINI_API_KEY` in `.env`. Gemini can briefly return
 `503` when overloaded; re-run if that happens.

@@ -165,6 +165,18 @@ with sync_playwright() as p:
         expect(dash.locator("body")).to_contain_text(re.compile(r"\d+\.\d+\.\d+\.\d+"), timeout=5000)
     step(dash, "dashboard lists the attacker session with an IP", session_listed)
 
+    def phase5_tabs():
+        dash.get_by_role("button", name="Dossier & Actions").click()
+        expect(dash.get_by_text("MITRE ATT&CK Mapping")).to_be_visible(timeout=6000)
+        dash.get_by_role("button", name="Session Replay").click()
+        expect(dash.get_by_label("Replay timeline scrubber")).to_be_visible(timeout=6000)
+        dash.get_by_role("button", name=re.compile("Vaccination & Metrics")).click()
+        expect(dash.get_by_text("Auto-Vaccination Rules")).to_be_visible(timeout=6000)
+        expect(dash.get_by_role("button", name="Vaccinate & Block").first).to_be_visible(timeout=6000)
+        dash.get_by_role("button", name="Live Feed").click()
+        expect(dash.get_by_text("Live Event Telemetry")).to_be_visible(timeout=6000)
+    step(dash, "dashboard Dossier, Replay, and Vaccination tabs render and switch cleanly", phase5_tabs)
+
     # ------------------------------------------------------------------ paste cap
     print("== 4. Input limits")
     def paste_cap():
