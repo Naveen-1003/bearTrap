@@ -444,3 +444,12 @@ Each entry: the prompt, then what was done (answers given, files created/modifie
 
 **Files created:** `frontend/src/components/{CaseFile,InvestigationView,AttackGraph,TrapLayout,ViewBoundary}.jsx`, `frontend/src/lib/{caseStory,attackPath,trapStats}.js`, `frontend/src/dashboard/casefile.css`, `scripts/tests/ui_{case_story,attack_path,trap_stats}.test.mjs`, `tools/ui_mock/{mock_server,cdp,verify_ui}.mjs`
 **Files modified:** `frontend/src/pages/Dashboard.jsx`, `frontend/src/components/{CanaryAlert,DescentTrack}.jsx`, `frontend/src/dashboard/{theme.css,index.html}`, `frontend/tailwind.config.js`, `scripts/browser/browser_test.py`, `DESIGN.md`, `progress/progress.md`, rebuilt `frontend/dist-*`
+
+
+---
+
+## Entry 27 - Brainstorm: improving existing features and adding new ones (no code changed)
+
+**Prompt:** Team's improvement list (detect hackers inside, block by method not IP, intent-driven LLM replies, honeytokens, prompt injection for LLM agents, dwell/cost metrics, one-line session verdict, breadcrumb/end-session buttons, reports export, visual simulation with personas, vaccination approve flow, richer attacker-facing surface) plus: no vaccination rules for human attacks yet, and secure the *origin point* of an attack (file/directory the attacker started from). Asked to brainstorm only; "don't change any code".
+
+**Response:** Read-only look at `vaccinator.py`, `nginx/conf.d/decoy.conf`, `main.py` routes, `canaries.py`, `signatures.json` (5 regex signatures), schema, profiler. Findings used in the brainstorm: the vaccinator only sees HTTP text (so shell commands of a human can never become nginx rules); the nginx grammar allows only `deny ip`, `location = path`, and `if ($request_uri|$args ~* sig)`; any unknown path on :8080 falls back to the SPA `index.html` with 200 (a honeypot tell); breadcrumb/end/block endpoints already exist in `main.py`. Proposed: provenance/taint tracking for origin tracing, human-attack rule kinds (gateway entry rules, Sigma/auditd/Falco detections, burned-credential watchlist, hardening checklist), tiered auto-approval, data-driven decoy route table, intent classifier, per-session honeytokens, AI-agent detection, behavioural fingerprint tags, STIX export, simulator button with `simulated` tagging. Build order proposed in the reply. No files other than this log were changed.
